@@ -60,3 +60,16 @@ The `logsense-semantic` command interprets individual events from `logs-identifi
 The [Windows quickstart](specs/003-semantic-understanding/quickstart.md) shows how to configure Kafka and compare preview and live results. Preview needs no broker and writes enriched NDJSON to stdout. The [rule contract](specs/003-semantic-understanding/contracts/rules.md) covers the bundled pack, enabling local YAML packs, literal matching, priority, and work limits. A classification limit yields `unknown`; an extraction limit leaves any established classification intact. Neither changes the original event.
 
 The [delivery contract](specs/003-semantic-understanding/contracts/cli-delivery.md) documents replay and offset confirmation. Deliveries may repeat, but retain their original event ID. Malformed input is reported and skipped by default; optional quarantine requires a restricted topic because it retains the original input bytes.
+
+## Noise and Repetition Analysis
+
+The `logsense-noise` command reads `logs-semantic` and publishes every valid event with an additional `noise_analysis` result to `logs-noise-analyzed` by default. It counts exact or configured similar observations in fixed time windows. Repetition alone does not classify an event as noise, and no policy suppresses events.
+
+```powershell
+& .\.venv\Scripts\logsense-noise.exe preview --config .\tests\fixtures\noise\analysis.yaml --input .\tests\fixtures\noise\samples.ndjson
+& .\.venv\Scripts\logsense-noise.exe run --config .\.logsense-pilot\noise.yaml
+```
+
+Preview needs no broker. The [Windows quickstart](specs/004-noise-repetition-analysis/quickstart.md) shows how to configure and verify a live run. See the [analysis configuration](specs/004-noise-repetition-analysis/contracts/analysis-config.md) for grouping, normalization limits, and policy examples, and the [event contract](specs/004-noise-repetition-analysis/contracts/noise-event.md) for result fields. Treat preview output as log data; it includes the original event.
+
+Counts are local to one running process and reset on restart. A source replay counts as a new observation when eligible, but a delivery retry within one attempt does not. The [CLI and delivery contract](specs/004-noise-repetition-analysis/contracts/cli-delivery.md) explains confirmed checkpoints, replay, and optional quarantine.

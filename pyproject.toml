@@ -12,6 +12,7 @@ dependencies = [
     "PyYAML>=6.0.3,<7",
     "confluent-kafka>=2.16.2,<2.17",
     "simplejson>=3.20,<4",
+    "google-re2>=1.1.20251105,<1.2",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +22,7 @@ test = ["pytest>=8.3,<10", "jsonschema>=4.23,<5"]
 logsense-agent = "logsense_agent.cli:main"
 logsense-identity = "logsense_agent.identity.cli:main"
 logsense-semantic = "logsense_agent.semantic.cli:main"
+logsense-noise = "logsense_agent.noise.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

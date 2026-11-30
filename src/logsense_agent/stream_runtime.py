@@ -1,7 +1,7 @@
 import logging
 import sys
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
@@ -19,6 +19,7 @@ from .stream_config import LiveConfig
 
 type Decoder = Callable[[bytes | None], JsonObject]
 type Interpreter = Callable[[JsonObject], StreamDecision]
+_TRANSPORT_FAILURES = ("delivery", "checkpoint", "consume", "shutdown")
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,8 @@ class Transport(Protocol):
 class StreamStage:
     def __init__(self, config: LiveConfig, transport: Transport, *, addition: str,
                  decode: Decoder, interpret: Interpreter, statuses: tuple[str, ...],
-                 logger: logging.Logger, report_extraction_issues: bool = False) -> None:
+                 logger: logging.Logger, report_extraction_issues: bool = False,
+                 report_details: Callable[[], Mapping[str, int]] | None = None) -> None:
         self.config = config
         self.transport = transport
         self._addition = addition
@@ -71,6 +73,7 @@ class StreamStage:
         self._statuses = statuses
         self._logger = logger
         self._report_extraction_issues = report_extraction_issues
+        self._report_details = report_details
         self._stop_at: float | None = None
         self._counts: Counter[str] = Counter()
 
@@ -109,6 +112,8 @@ class StreamStage:
                     incoming = None
         except TransportError as error:
             self._counts["failed"] += 1
+            if self._report_details is not None and error.stage in _TRANSPORT_FAILURES:
+                self._counts[f"{error.stage}_failed"] += 1
             self._notice(logging.ERROR,
                          "%s_failure stage=%s category=%s topic=%s partition=%s offset=%s disposition=unconfirmed",
                          self._addition, error.stage, error.reason,
@@ -119,6 +124,8 @@ class StreamStage:
             self.request_stop()
             if not self.transport.close(self._stop_limit()):
                 self._counts["failed"] += 1
+                if self._report_details is not None:
+                    self._counts["shutdown_failed"] += 1
                 self._notice(logging.ERROR, "%s_failure stage=shutdown category=cleanup_unconfirmed", self._addition)
                 status = 1
             self._report("stopped")
@@ -129,8 +136,13 @@ class StreamStage:
         if self._report_extraction_issues:
             fields += ("extraction_issues",)
         fields += ("invalid", "failed", "published", "quarantined")
+        if self._report_details is not None:
+            fields += tuple(f"{stage}_failed" for stage in _TRANSPORT_FAILURES)
+        counts = {name: self._counts[name] for name in fields}
+        if self._report_details is not None:
+            counts.update(self._report_details())
         self._logger.info("%s_%s %s", self._addition, label,
-                          " ".join(f"{name}={self._counts[name]}" for name in fields))
+                          " ".join(f"{name}={count}" for name, count in counts.items()))
 
     def _handle(self, incoming: Incoming) -> None:
         try:

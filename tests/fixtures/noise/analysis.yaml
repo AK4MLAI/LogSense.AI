@@ -1,0 +1,19 @@
+noise:
+  normalization:
+    - id: request-id
+      pattern: 'Request [0-9]+'
+      replacement: 'Request <ID>'
+    - id: request-duration
+      pattern: '[0-9]+ ms'
+      replacement: '<DURATION> ms'
+  policies:
+    - id: health-checks
+      version: "1.0"
+      priority: 100
+      action: noise
+      reason: "Expected successful health checks crossed the configured threshold."
+      match:
+        semantic.event_type: {eq: health.check.completed}
+        semantic.outcome: {eq: success}
+        count: {gte: 100}
+        window_seconds: {eq: 60}

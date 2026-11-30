@@ -220,7 +220,7 @@ class _Kafka:
             _, high = consumer.get_watermark_offsets(TopicPartition(topic, 0), timeout=4)
         return high
 
-    def read(self, topic, count, *, start=0, stage=None):
+    def read(self, topic, count, *, start=0, stage=None, timeout=WAIT):
         with self.consumer() as consumer:
             consumer.assign([TopicPartition(topic, 0, start)])
             records = []
@@ -232,7 +232,7 @@ class _Kafka:
                     records.append(message)
                 return len(records) == count
 
-            _until(f"{count} record(s) on {topic} from offset {start}", receive, stage=stage)
+            _until(f"{count} record(s) on {topic} from offset {start}", receive, stage=stage, timeout=timeout)
         return records
 
     @contextmanager

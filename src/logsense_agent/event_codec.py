@@ -24,14 +24,13 @@ def _unique(pairs: list[tuple[str, object]]) -> JsonObject:
     return result
 
 
-def _timestamp(value: object) -> bool:
+def parse_utc_timestamp(value: object) -> datetime | None:
     if not isinstance(value, str) or not _UTC.fullmatch(value):
-        return False
+        return None
     try:
-        datetime.fromisoformat(value)
+        return datetime.fromisoformat(value)
     except ValueError:
-        return False
-    return True
+        return None
 
 
 def _event_id(value: object) -> TypeGuard[str]:
@@ -65,8 +64,8 @@ def decode_event(wire: bytes | None, *, addition: str) -> JsonObject:
     if addition in root:
         raise InvalidInput(f"{addition}_collision")
     source, raw, parsed = root.get("source"), root.get("raw"), root.get("parsed")
-    if not (_event_id(root.get("event_id")) and _timestamp(root.get("collected_at"))
-            and _timestamp(root.get("ingested_at")) and isinstance(source, dict)
+    if not (_event_id(root.get("event_id")) and parse_utc_timestamp(root.get("collected_at")) is not None
+            and parse_utc_timestamp(root.get("ingested_at")) is not None and isinstance(source, dict)
             and all(isinstance(source.get(key), str) and source[key]
                     for key in ("source_id", "source_type", "source_location"))
             and isinstance(raw, dict) and isinstance(raw.get("content"), str) and raw["content"]

@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LogSense Noise Analysis 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["noise_analysis_version", "analyzer_version", "analyzed_at", "status", "repetition", "noise"],
+  "properties": {
+    "noise_analysis_version": {"const": "1.0"},
+    "analyzer_version": {"type": "string", "minLength": 1},
+    "analyzed_at": {"$ref": "#/$defs/utc"},
+    "status": {"enum": ["analyzed", "partial", "unknown", "not_evaluated"]},
+    "repetition": {"$ref": "#/$defs/repetition"},
+    "noise": {"$ref": "#/$defs/noise"}
+  },
+  "if": {"properties": {"noise": {"properties": {"classification": {"enum": ["noise", "potential_noise"]}}}}},
+  "then": {"properties": {"repetition": {"required": ["threshold_met"], "properties": {"threshold_met": {"const": true}}}}},
+  "oneOf": [
+    {
+      "properties": {
+        "status": {"const": "analyzed"},
+        "repetition": {"properties": {"status": {"enum": ["new_group", "matched"]}}},
+        "noise": {"properties": {"status": {"enum": ["classified", "not_classified"]}}}
+      }
+    },
+    {
+      "properties": {
+        "status": {"const": "partial"},
+        "repetition": {"properties": {"status": {"enum": ["new_group", "matched", "unknown"]}}},
+        "noise": {"properties": {"status": {"enum": ["classified", "not_classified", "unknown"]}}}
+      },
+      "anyOf": [
+        {"properties": {"repetition": {"required": ["group_id"]}, "noise": {"properties": {"status": {"const": "unknown"}}}}},
+        {"properties": {"repetition": {"properties": {"status": {"const": "unknown"}}}, "noise": {"properties": {"status": {"enum": ["classified", "not_classified"]}}}}}
+      ]
+    },
+    {
+      "properties": {
+        "status": {"const": "unknown"},
+        "repetition": {"properties": {"status": {"const": "unknown"}}, "not": {"required": ["group_id"]}},
+        "noise": {"properties": {"status": {"const": "unknown"}}}
+      }
+    },
+    {
+      "properties": {
+        "status": {"const": "not_evaluated"},
+        "repetition": {"properties": {"status": {"const": "not_evaluated"}}},
+        "noise": {"properties": {"status": {"const": "not_evaluated"}}}
+      }
+    }
+  ],
+  "$defs": {
+    "utc": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
+    "count": {"type": "integer", "minimum": 1},
+    "duration": {"type": "integer", "minimum": 1, "maximum": 86400},
+    "rate": {"type": "number", "exclusiveMinimum": 0},
+    "dimension": {
+      "enum": ["application", "service", "component", "host", "instance", "environment",
+               "semantic.category", "semantic.action", "semantic.outcome", "semantic.event_type",
+               "semantic.error_code", "parsed.level", "message"]
+    },
+    "policyField": {
+      "anyOf": [
+        {"$ref": "#/$defs/dimension"},
+        {"enum": ["count", "rate_per_second", "window_seconds"]}
+      ]
+    },
+    "repetition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "group_key_version", "window_seconds", "threshold", "grouping_dimensions", "normalization_rule_ids"],
+      "properties": {
+        "status": {"enum": ["new_group", "matched", "unknown", "not_evaluated"]},
+        "group_id": {"type": "string", "pattern": "^rep-[0-9a-f]{64}$"},
+        "group_key_version": {"const": "1.0"},
+        "window_seconds": {"$ref": "#/$defs/duration"},
+        "threshold": {"type": "integer", "minimum": 2, "maximum": 1000000},
+        "window_start": {"$ref": "#/$defs/utc"},
+        "window_end": {"$ref": "#/$defs/utc"},
+        "first_seen": {"$ref": "#/$defs/utc"},
+        "last_seen": {"$ref": "#/$defs/utc"},
+        "time_source": {"enum": ["event", "ingestion"]},
+        "count": {"$ref": "#/$defs/count"},
+        "rate_per_second": {"$ref": "#/$defs/rate"},
+        "threshold_met": {"type": "boolean"},
+        "reason": {"enum": ["missing_dimensions", "normalization_limit", "invalid_time", "late_window", "capacity_limit", "analysis_failed", "disabled"]},
+        "grouping_dimensions": {
+          "type": "array", "maxItems": 13, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "status"],
+            "properties": {
+              "name": {"$ref": "#/$defs/dimension"},
+              "status": {"enum": ["value", "missing_marker", "omitted", "required_missing", "unavailable"]}
+            }
+          }
+        },
+        "normalization_rule_ids": {"type": "array", "maxItems": 16, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
+      },
+      "if": {"properties": {"status": {"enum": ["new_group", "matched"]}}},
+      "then": {
+        "required": ["group_id", "window_start", "window_end", "first_seen", "last_seen", "time_source", "count", "rate_per_second", "threshold_met"],
+        "not": {"required": ["reason"]},
+        "if": {"properties": {"status": {"const": "new_group"}}},
+        "then": {"properties": {"count": {"const": 1}, "threshold_met": {"const": false}}},
+        "else": {"properties": {"count": {"minimum": 2}}}
+      },
+      "else": {
+        "required": ["reason"],
+        "properties": {
+          "window_start": false, "window_end": false, "first_seen": false, "last_seen": false,
+          "time_source": false, "count": false, "rate_per_second": false, "threshold_met": false
+        },
+        "if": {"properties": {"status": {"const": "not_evaluated"}}},
+        "then": {"properties": {"group_id": false, "reason": {"const": "disabled"}, "grouping_dimensions": {"maxItems": 0}, "normalization_rule_ids": {"maxItems": 0}}},
+        "else": {"properties": {"reason": {"not": {"const": "disabled"}}}}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["matched_fields", "missing_fields"],
+      "properties": {
+        "matched_fields": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/policyField"}},
+        "missing_fields": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/policyField"}},
+        "metrics": {
+          "type": "object", "additionalProperties": false, "minProperties": 1,
+          "properties": {
+            "count": {"$ref": "#/$defs/count"},
+            "rate_per_second": {"$ref": "#/$defs/rate"},
+            "window_seconds": {"$ref": "#/$defs/duration"}
+          }
+        }
+      }
+    },
+    "emptyEvidence": {"properties": {"matched_fields": {"maxItems": 0}, "missing_fields": {"maxItems": 0}, "metrics": false}},
+    "noise": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "classification", "reason", "evidence"],
+      "properties": {
+        "status": {"enum": ["classified", "not_classified", "unknown", "not_evaluated"]},
+        "classification": {"enum": ["noise", "potential_noise", "not_noise", "unknown"]},
+        "policy_id": {"$ref": "#/$defs/id"},
+        "policy_version": {"type": "string", "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}$"},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 256},
+        "evidence": {"$ref": "#/$defs/evidence"}
+      },
+      "if": {"properties": {"status": {"const": "classified"}}},
+      "then": {
+        "required": ["policy_id", "policy_version"],
+        "properties": {"classification": {"enum": ["noise", "potential_noise", "not_noise"]}, "evidence": {"properties": {"missing_fields": {"maxItems": 0}}}}
+      },
+      "else": {
+        "properties": {"policy_id": false, "policy_version": false},
+        "oneOf": [
+          {"properties": {"status": {"const": "not_classified"}, "classification": {"const": "not_noise"}, "reason": {"const": "no_policy_match"}, "evidence": {"$ref": "#/$defs/emptyEvidence"}}},
+          {"properties": {"status": {"const": "unknown"}, "classification": {"const": "unknown"}, "reason": {"enum": ["insufficient_evidence", "analysis_failed"]}}},
+          {"properties": {"status": {"const": "not_evaluated"}, "classification": {"const": "unknown"}, "reason": {"const": "disabled"}, "evidence": {"$ref": "#/$defs/emptyEvidence"}}}
+        ]
+      }
+    }
+  }
+}

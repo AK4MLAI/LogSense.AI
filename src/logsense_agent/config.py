@@ -195,9 +195,9 @@ def _sources(value: object, base: Path, parser_names: frozenset[str]) -> tuple[S
     return tuple(sources)
 
 
-def load_yaml(path: Path) -> object:
+def load_yaml(path: Path, *, loader: type[_ConfigLoader] = _ConfigLoader) -> object:
     try:
-        value: object = yaml.load(path.read_text(encoding="utf-8-sig"), Loader=_ConfigLoader)
+        value: object = yaml.load(path.read_text(encoding="utf-8-sig"), Loader=loader)
     except (OSError, UnicodeError):
         raise ConfigError("configuration: cannot read UTF-8 file") from None
     except ConfigError:
