@@ -23,6 +23,7 @@ logsense-agent = "logsense_agent.cli:main"
 logsense-identity = "logsense_agent.identity.cli:main"
 logsense-semantic = "logsense_agent.semantic.cli:main"
 logsense-noise = "logsense_agent.noise.cli:main"
+logsense-pattern = "logsense_agent.pattern.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

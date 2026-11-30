@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LogSense Pattern Analysis 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pattern_analysis_version", "analyzer_version", "analyzed_at", "status", "detectors", "omitted_findings", "findings"],
+  "properties": {
+    "pattern_analysis_version": {"const": "1.0"},
+    "analyzer_version": {"type": "string", "minLength": 1},
+    "analyzed_at": {"$ref": "#/$defs/utc"},
+    "status": {"$ref": "#/$defs/status"},
+    "omitted_findings": {"$ref": "#/$defs/count"},
+    "findings": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/finding"}},
+    "detectors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frequency", "novelty", "distribution", "co_occurrence"],
+      "properties": {
+        "frequency": {"$ref": "#/$defs/decision"},
+        "novelty": {"$ref": "#/$defs/decision", "properties": {"evaluated_windows": {"const": 0}}},
+        "distribution": {"$ref": "#/$defs/decision"},
+        "co_occurrence": {"$ref": "#/$defs/decision"}
+      }
+    }
+  },
+  "oneOf": [
+    {"properties": {"status": {"const": "analyzed"}, "detectors": {"$ref": "#/$defs/noIncomplete", "not": {"$ref": "#/$defs/allDisabled"}}}},
+    {"properties": {"status": {"const": "partial"}, "detectors": {"allOf": [{"not": {"$ref": "#/$defs/noIncomplete"}}, {"not": {"$ref": "#/$defs/noDecision"}}]}}},
+    {"properties": {"status": {"const": "unknown"}, "detectors": {"$ref": "#/$defs/noDecision", "not": {"$ref": "#/$defs/allDisabled"}}, "findings": {"maxItems": 0}, "omitted_findings": {"const": 0}}},
+    {"properties": {"status": {"const": "not_evaluated"}, "detectors": {"$ref": "#/$defs/allDisabled"}, "findings": {"maxItems": 0}, "omitted_findings": {"const": 0}}}
+  ],
+  "$defs": {
+    "utc": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "boundary": {"$ref": "#/$defs/utc", "pattern": "T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
+    "revision": {"type": "string", "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}$"},
+    "count": {"type": "integer", "minimum": 0},
+    "positiveCount": {"type": "integer", "minimum": 1},
+    "measure": {"type": "number", "minimum": 0},
+    "positiveMeasure": {"type": "number", "exclusiveMinimum": 0},
+    "share": {"type": "number", "minimum": 0, "maximum": 1},
+    "text": {"type": "string", "minLength": 1, "maxLength": 256},
+    "scopeId": {"type": "string", "pattern": "^ps-[0-9a-f]{64}$"},
+    "groupId": {"type": "string", "pattern": "^pg-[0-9a-f]{64}$"},
+    "status": {"enum": ["analyzed", "partial", "unknown", "not_evaluated"]},
+    "allDisabled": {"additionalProperties": {"properties": {"status": {"const": "not_evaluated"}}}},
+    "noIncomplete": {"additionalProperties": {"properties": {"status": {"enum": ["analyzed", "not_evaluated"]}}}},
+    "noDecision": {"additionalProperties": {"properties": {"status": {"enum": ["unknown", "not_evaluated"]}}}},
+    "distributionField": {"enum": ["semantic.category", "semantic.outcome", "semantic.event_type"]},
+    "field": {
+      "enum": ["application", "service", "component", "host", "instance", "environment",
+               "semantic.category", "semantic.action", "semantic.outcome", "semantic.event_type",
+               "semantic.error_code", "semantic.operation", "semantic.dependency", "semantic.resource", "repetition.group_id"]
+    },
+    "dimensions": {
+      "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+      "items": {
+        "type": "array",
+        "oneOf": [
+          {"minItems": 2, "prefixItems": [{"$ref": "#/$defs/field"}, {"const": "unknown"}], "items": false},
+          {"minItems": 3, "prefixItems": [{"$ref": "#/$defs/field"}, {"enum": ["value", "fallback"]}, {"$ref": "#/$defs/text"}], "items": false}
+        ]
+      }
+    },
+    "reason": {
+      "enum": ["disabled", "awaiting_window", "missing_scope", "missing_evidence", "scope_not_selected",
+               "time_unavailable", "late_input", "incomplete_coverage", "coverage_gap", "history_unavailable",
+               "warming_up", "baseline_unavailable", "baseline_invalid", "baseline_incompatible",
+               "zero_baseline", "insufficient_samples", "capacity_limit", "detector_failed"]
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "decision_count", "evaluated_windows", "reasons"],
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "decision_count": {"$ref": "#/$defs/count"},
+        "evaluated_windows": {"$ref": "#/$defs/count"},
+        "reasons": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/reason"}},
+        "scope_id": {"$ref": "#/$defs/scopeId"},
+        "group_id": {"$ref": "#/$defs/groupId"},
+        "empty_windows_skipped": {"$ref": "#/$defs/positiveCount"}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"enum": ["analyzed", "partial"]}}}, "then": {"properties": {"decision_count": {"minimum": 1}}}, "else": {"properties": {"decision_count": {"const": 0}, "evaluated_windows": {"const": 0}}}},
+        {"if": {"properties": {"status": {"const": "analyzed"}}}, "then": {"properties": {"reasons": {"maxItems": 0}}}, "else": {"properties": {"reasons": {"minItems": 1}}}},
+        {"if": {"properties": {"status": {"const": "not_evaluated"}}}, "then": {"properties": {"reasons": {"const": ["disabled"]}, "scope_id": false, "group_id": false}}, "else": {"properties": {"reasons": {"items": {"not": {"const": "disabled"}}}}}},
+        {"if": {"properties": {"reasons": {"contains": {"const": "coverage_gap"}}}}, "then": {"required": ["empty_windows_skipped"]}, "else": {"properties": {"empty_windows_skipped": false}}}
+      ],
+      "dependentRequired": {"group_id": ["scope_id"]}
+    },
+    "window": {
+      "type": "object", "additionalProperties": false, "required": ["start", "end", "basis", "provenance"],
+      "properties": {
+        "start": {"$ref": "#/$defs/boundary"},
+        "end": {"$ref": "#/$defs/boundary"},
+        "basis": {"enum": ["event", "ingestion", "mixed"]},
+        "provenance": {"enum": ["observations", "carrier"]}
+      },
+      "if": {"properties": {"provenance": {"const": "carrier"}}},
+      "then": {"properties": {"basis": {"enum": ["event", "ingestion"]}}}
+    },
+    "finding": {
+      "type": "object", "additionalProperties": false,
+      "required": ["finding_id", "detector", "finding_type", "key_version", "scope_id", "scope", "group_id", "rule_id", "rule_version", "window", "detail"],
+      "properties": {
+        "finding_id": {"type": "string", "pattern": "^pf-[0-9a-f]{64}$"},
+        "detector": {"enum": ["frequency", "novelty", "distribution", "co_occurrence"]},
+        "finding_type": {"type": "string"},
+        "key_version": {"const": "1.0"},
+        "scope_id": {"$ref": "#/$defs/scopeId"},
+        "scope": {"$ref": "#/$defs/dimensions"},
+        "group_id": {"$ref": "#/$defs/groupId"},
+        "group": {"$ref": "#/$defs/dimensions"},
+        "rule_id": {"$ref": "#/$defs/name"},
+        "rule_version": {"$ref": "#/$defs/revision"},
+        "severity": {"enum": ["info", "low", "medium", "high", "critical"]},
+        "window": {"$ref": "#/$defs/window"},
+        "detail": {"type": "object"}
+      },
+      "oneOf": [
+        {"required": ["group"], "properties": {"detector": {"const": "frequency"}, "finding_type": {"enum": ["frequency_increase", "frequency_decrease"]}, "detail": {"$ref": "#/$defs/frequency"}}},
+        {"required": ["group"], "properties": {"detector": {"const": "novelty"}, "finding_type": {"const": "first_seen"}, "detail": {"$ref": "#/$defs/novelty"}}},
+        {"required": ["group"], "properties": {"detector": {"const": "distribution"}, "finding_type": {"const": "distribution_change"}, "detail": {"$ref": "#/$defs/distribution"}}},
+        {"properties": {"group": false, "detector": {"const": "co_occurrence"}, "finding_type": {"const": "co_occurrence"}, "detail": {"$ref": "#/$defs/coOccurrence"}}}
+      ]
+    },
+    "baseline": {
+      "type": "object", "additionalProperties": false, "required": ["status", "kind", "value"],
+      "properties": {
+        "status": {"const": "available"},
+        "kind": {"enum": ["configured", "rolling"]},
+        "value": {"$ref": "#/$defs/measure"},
+        "samples": {"type": "integer", "minimum": 1, "maximum": 64}
+      },
+      "if": {"properties": {"kind": {"const": "rolling"}}},
+      "then": {"required": ["samples"]},
+      "else": {"properties": {"samples": false}}
+    },
+    "threshold": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "value"],
+      "properties": {
+        "kind": {"enum": ["fixed", "percent", "ratio"]},
+        "value": {"$ref": "#/$defs/measure"},
+        "min_absolute": {"$ref": "#/$defs/positiveMeasure"},
+        "min_observed_count": {"$ref": "#/$defs/count"}
+      },
+      "if": {"properties": {"kind": {"const": "fixed"}}},
+      "then": {"properties": {"min_absolute": false}},
+      "else": {"required": ["min_absolute"], "properties": {"value": {"exclusiveMinimum": 0}}}
+    },
+    "frequency": {
+      "type": "object", "additionalProperties": false, "required": ["measure", "count", "rate_per_second", "threshold"],
+      "properties": {
+        "measure": {"enum": ["count", "rate_per_second"]},
+        "count": {"$ref": "#/$defs/count"},
+        "rate_per_second": {"$ref": "#/$defs/measure"},
+        "threshold": {"$ref": "#/$defs/threshold"},
+        "baseline": {"$ref": "#/$defs/baseline"},
+        "absolute_delta": {"$ref": "#/$defs/positiveMeasure"},
+        "percent_change": {"type": "number"},
+        "ratio": {"$ref": "#/$defs/positiveMeasure"},
+        "zero_observed": {"const": true}
+      },
+      "oneOf": [
+        {"properties": {"threshold": {"properties": {"kind": {"const": "fixed"}}}, "baseline": false, "absolute_delta": false, "percent_change": false, "ratio": false, "zero_observed": false}},
+        {"required": ["baseline", "absolute_delta", "percent_change"], "properties": {"threshold": {"properties": {"kind": {"const": "percent"}}}, "ratio": false, "zero_observed": false}},
+        {"required": ["baseline", "absolute_delta"], "properties": {"threshold": {"properties": {"kind": {"const": "ratio"}, "value": {"exclusiveMinimum": 1}}}, "percent_change": false}, "oneOf": [{"required": ["ratio"]}, {"required": ["zero_observed"]}]}
+      ]
+    },
+    "novelty": {
+      "type": "object", "additionalProperties": false, "required": ["first_event_id", "first_seen", "retention_seconds"],
+      "properties": {
+        "first_event_id": {"type": "string", "format": "uuid"},
+        "first_seen": {"$ref": "#/$defs/utc"},
+        "retention_seconds": {"type": "integer", "minimum": 1, "maximum": 604800}
+      }
+    },
+    "distribution": {
+      "type": "object", "additionalProperties": false,
+      "required": ["field", "value", "count", "sample_count", "observed_share", "baseline", "change_points", "min_sample_count", "min_change_points"],
+      "properties": {
+        "field": {"$ref": "#/$defs/distributionField"},
+        "value": {"$ref": "#/$defs/text"},
+        "count": {"$ref": "#/$defs/count"},
+        "sample_count": {"$ref": "#/$defs/positiveCount"},
+        "observed_share": {"$ref": "#/$defs/share"},
+        "baseline": {"$ref": "#/$defs/baseline", "properties": {"kind": {"const": "configured"}, "value": {"$ref": "#/$defs/share"}}},
+        "change_points": {"type": "number", "minimum": -100, "maximum": 100},
+        "min_sample_count": {"$ref": "#/$defs/positiveCount"},
+        "min_change_points": {"type": "number", "exclusiveMinimum": 0, "maximum": 100}
+      }
+    },
+    "coOccurrence": {
+      "type": "object", "additionalProperties": false, "required": ["members"],
+      "properties": {
+        "members": {
+          "type": "array", "minItems": 2, "maxItems": 4, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "count", "min_count"],
+            "properties": {"id": {"$ref": "#/$defs/name"}, "count": {"$ref": "#/$defs/positiveCount"}, "min_count": {"$ref": "#/$defs/positiveCount"}}
+          }
+        }
+      }
+    }
+  }
+}

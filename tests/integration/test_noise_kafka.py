@@ -24,6 +24,9 @@ VALIDATOR = Draft202012Validator(helpers._decode(SCHEMA.read_bytes()),
 
 
 class _NoiseKafka(helpers._Kafka):
+    cli_module = CLI
+    settings_name = "noise"
+
     @contextmanager
     def run(self, *, noise=None, defaults=False, hold_delivery=False, **settings):
         server = {"bootstrap_servers": self.servers, **settings}
@@ -31,8 +34,8 @@ class _NoiseKafka(helpers._Kafka):
             server.update(input_topic=self.input, output_topic=self.output, consumer_group=self.group)
         name = uuid4().hex
         config_path = self.directory / f"{name}.yaml"
-        config_path.write_text(yaml.safe_dump({"kafka": server, "noise": noise or {}}), encoding="utf-8")
-        command = ["-m", CLI]
+        config_path.write_text(yaml.safe_dump({"kafka": server, self.settings_name: noise or {}}), encoding="utf-8")
+        command = ["-m", self.cli_module]
         if hold_delivery:
             command = [
                 "-c",
@@ -42,7 +45,7 @@ class _NoiseKafka(helpers._Kafka):
                     "runpy.run_path(str(path))['_hold_delivery'](Path(sys.argv.pop(1))); "
                     "runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)"
                 ),
-                str(Path(semantic_helpers.__file__).resolve()), str(self.directory), CLI,
+                str(Path(semantic_helpers.__file__).resolve()), str(self.directory), self.cli_module,
             ]
         stdout_path, stderr_path = (self.directory / f"{name}.{suffix}" for suffix in ("stdout", "stderr"))
         options = {}

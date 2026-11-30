@@ -1,18 +1,21 @@
 import re
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from yaml.nodes import ScalarNode
-
-from ..config import ConfigError, _ConfigLoader, _mapping, agent_log_level, load_yaml
+from ..config import (
+    ConfigError,
+    DecimalConfigLoader,
+    _mapping,
+    agent_log_level,
+    load_yaml,
+)
+from ..event_evidence import IDENTITY_FIELDS, SEMANTIC_FIELDS
 from ..stream_config import LiveConfig, load_live_config
 from .normalization import MAX_MESSAGE_BYTES, NormalizationRule, compile_rule
 
-IDENTITY_DIMENSIONS = ("application", "service", "component", "host", "instance", "environment")
-SEMANTIC_FIELDS = ("category", "action", "outcome", "event_type", "error_code")
-DIMENSIONS = (*IDENTITY_DIMENSIONS, *(f"semantic.{field}" for field in SEMANTIC_FIELDS),
+DIMENSIONS = (*IDENTITY_FIELDS, *(f"semantic.{field}" for field in (*SEMANTIC_FIELDS, "error_code")),
               "parsed.level", "message")
 _RULE_ID = re.compile(r"[a-z][a-z0-9._-]{0,63}")
 _POLICY_VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}")
@@ -20,20 +23,6 @@ _REPETITION_PREDICATES = frozenset(("count", "rate_per_second"))
 _EVENT_SELECTORS = frozenset(("semantic.event_type", "semantic.error_code", "message"))
 type PolicyAction = Literal["exclude", "noise", "potential_noise"]
 type PolicyValue = str | int | Decimal
-
-
-class _NoiseLoader(_ConfigLoader):
-    def construct_decimal(self, node: ScalarNode) -> Decimal:
-        text = self.construct_scalar(node).replace("_", "")
-        if text.lower().lstrip("+-") in (".inf", ".nan"):
-            text = text.replace(".", "")
-        try:
-            return Decimal(text)
-        except InvalidOperation:
-            raise ConfigError(f"configuration line {node.start_mark.line + 1}: invalid decimal") from None
-
-
-_NoiseLoader.add_constructor("tag:yaml.org,2002:float", _NoiseLoader.construct_decimal)
 
 
 @dataclass(frozen=True)
@@ -217,7 +206,7 @@ def _policies(value: object) -> tuple[Policy, ...]:
 
 def load_noise_config(path: Path, *, preview: bool = False) -> NoiseConfig:
     path = path.absolute()
-    data = _mapping(load_yaml(path, loader=_NoiseLoader), "configuration", "agent", "kafka", "noise")
+    data = _mapping(load_yaml(path, loader=DecimalConfigLoader), "configuration", "agent", "kafka", "noise")
     log_level = agent_log_level(data.get("agent", {}))
     noise = _mapping(data.get("noise", {}), "noise", "config_version", "enabled", "window_seconds",
                      "repetition_threshold", "future_skew_seconds", "fallback_to_ingested_at",

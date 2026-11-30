@@ -1,0 +1,12 @@
+pattern:
+  detectors:
+    frequency:
+      rules:
+        - id: request-burst
+          version: "1.0"
+          direction: increase
+          measure: count
+          group_match: {semantic.event_type: request.failed}
+          threshold: {kind: fixed, value: 2}
+  severity:
+    - {detector: frequency, rule_id: request-burst, level: high}

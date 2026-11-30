@@ -73,3 +73,14 @@ The `logsense-noise` command reads `logs-semantic` and publishes every valid eve
 Preview needs no broker. The [Windows quickstart](specs/004-noise-repetition-analysis/quickstart.md) shows how to configure and verify a live run. See the [analysis configuration](specs/004-noise-repetition-analysis/contracts/analysis-config.md) for grouping, normalization limits, and policy examples, and the [event contract](specs/004-noise-repetition-analysis/contracts/noise-event.md) for result fields. Treat preview output as log data; it includes the original event.
 
 Counts are local to one running process and reset on restart. A source replay counts as a new observation when eligible, but a delivery retry within one attempt does not. The [CLI and delivery contract](specs/004-noise-repetition-analysis/contracts/cli-delivery.md) explains confirmed checkpoints, replay, and optional quarantine.
+
+## Pattern, Anomaly, and Novelty Detection
+
+The `logsense-pattern` command reads `logs-noise-analyzed` and publishes every valid event with an additional `pattern_analysis` result to `logs-pattern-analyzed` by default. It detects scoped frequency changes and first sightings; configured distribution and co-occurrence detectors are opt-in. Findings are not incident declarations and do not suppress events.
+
+```powershell
+& .\.venv\Scripts\logsense-pattern.exe preview --config .\tests\fixtures\pattern\analysis.yaml --input .\tests\fixtures\pattern\samples.ndjson
+& .\.venv\Scripts\logsense-pattern.exe run --config .\.logsense-pilot\pattern.yaml
+```
+
+Frequency comparisons use completed windows. A later eligible event in the same scope carries the finding; silence alone does not close a window. Observed state is bounded and local to a run. Restart clears it, and replay can repeat an observation. See the [Windows quickstart](specs/005-pattern-anomaly-novelty/quickstart.md), [configuration contract](specs/005-pattern-anomaly-novelty/contracts/analysis-config.md), [event contract](specs/005-pattern-anomaly-novelty/contracts/pattern-event.md), and [delivery contract](specs/005-pattern-anomaly-novelty/contracts/cli-delivery.md).

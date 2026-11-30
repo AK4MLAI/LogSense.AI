@@ -1,12 +1,13 @@
 import os
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from ipaddress import IPv6Address
 from pathlib import Path
 from typing import Literal
 
 import yaml
-from yaml.nodes import MappingNode, Node
+from yaml.nodes import MappingNode, Node, ScalarNode
 
 ReadFrom = Literal["end", "beginning"]
 KeyStrategy = Literal["source_id", "event_id"]
@@ -30,6 +31,20 @@ class _ConfigLoader(yaml.SafeLoader):
                 raise ConfigError(f"configuration line {key_node.start_mark.line + 1}: duplicate key")
             values[key] = self.construct_object(value_node, deep=deep)
         return values
+
+
+class DecimalConfigLoader(_ConfigLoader):
+    def construct_decimal(self, node: ScalarNode) -> Decimal:
+        text = self.construct_scalar(node).replace("_", "")
+        if text.lower().lstrip("+-") in (".inf", ".nan"):
+            text = text.replace(".", "")
+        try:
+            return Decimal(text)
+        except InvalidOperation:
+            raise ConfigError(f"configuration line {node.start_mark.line + 1}: invalid decimal") from None
+
+
+DecimalConfigLoader.add_constructor("tag:yaml.org,2002:float", DecimalConfigLoader.construct_decimal)
 
 
 @dataclass(frozen=True)
