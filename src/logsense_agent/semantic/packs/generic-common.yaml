@@ -1,0 +1,121 @@
+pack_id: generic-common
+rules_version: "1.0"
+rules:
+  - id: lifecycle.started
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: lifecycle.started}
+        - {id: service-message, path: parsed.message, operator: equals, value: "Service started", case_sensitive: false}
+        - {id: startup-message, path: parsed.message, operator: equals, value: "Startup completed", case_sensitive: false}
+    claims: {category: lifecycle, action: started, outcome: success, event_type: lifecycle.started}
+
+  - id: request.received
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: request.received}
+        - {id: message, path: parsed.message, operator: equals, value: "Request received", case_sensitive: false}
+    claims: {category: request, action: received, outcome: not_applicable, event_type: request.received}
+
+  - id: request.completed
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: request.completed}
+        - id: message
+          path: parsed.message
+          operator: equals
+          value: "Request completed successfully"
+          case_sensitive: false
+    claims: {category: request, action: completed, outcome: success, event_type: request.completed}
+
+  - id: request.failed
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: request.failed}
+        - {id: message, path: parsed.message, operator: equals, value: "Request failed", case_sensitive: false}
+    claims: {category: request, action: failed, outcome: failure, event_type: request.failed}
+
+  - id: dependency.call.succeeded
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: dependency.call.succeeded}
+        - id: message
+          path: parsed.message
+          operator: equals
+          value: "Dependency call succeeded"
+          case_sensitive: false
+    claims: {category: dependency, action: called, outcome: success, event_type: dependency.call.succeeded}
+
+  - id: dependency.call.timed_out
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: dependency.call.timed_out}
+        - id: message
+          path: parsed.message
+          operator: equals
+          value: "Dependency call timed out"
+          case_sensitive: false
+    claims: {category: dependency, action: timed_out, outcome: failure, event_type: dependency.call.timed_out}
+    extract:
+      duration_ms: {path: parsed.duration_ms, type: duration, unit: ms}
+
+  - id: validation.rejected
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: validation.rejected}
+        - id: message
+          path: parsed.message
+          operator: equals
+          value: "Validation rejected operation"
+          case_sensitive: false
+    claims: {category: validation, action: rejected, outcome: failure, event_type: validation.rejected}
+
+  - id: resource.created
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: resource.created}
+        - {id: message, path: parsed.message, operator: equals, value: "Resource created", case_sensitive: false}
+    claims: {category: operation, action: created, outcome: success, event_type: resource.created}
+
+  - id: resource.updated
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: resource.updated}
+        - {id: message, path: parsed.message, operator: equals, value: "Resource updated", case_sensitive: false}
+    claims: {category: operation, action: updated, outcome: success, event_type: resource.updated}
+
+  - id: resource.deleted
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: resource.deleted}
+        - {id: message, path: parsed.message, operator: equals, value: "Resource deleted", case_sensitive: false}
+    claims: {category: operation, action: deleted, outcome: success, event_type: resource.deleted}
+
+  - id: operation.retried
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: operation.retried}
+        - {id: message, path: parsed.message, operator: equals, value: "Operation retried", case_sensitive: false}
+    claims: {category: operation, action: retried, outcome: not_applicable, event_type: operation.retried}
+
+  - id: exception.failed
+    priority: 0
+    match:
+      any:
+        - {id: event-token, path: parsed.event, operator: equals, value: exception.failed}
+        - id: message
+          path: parsed.message
+          operator: equals
+          value: "Operation failed with exception"
+          case_sensitive: false
+    claims: {category: exception, action: failed, outcome: failure, event_type: exception.failed}

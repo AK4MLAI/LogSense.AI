@@ -1,0 +1,37 @@
+# Phase 0 Research: Semantic and Event Understanding
+
+## Runtime and dependencies
+
+- **Decision**: Add `logsense-semantic` to the existing Python 3.13 distribution. Reuse PyYAML 6.x, `simplejson` 3.x, `confluent-kafka` 2.16.x, and the existing pytest and jsonschema test extra. Keep preview broker-free and use bundled YAML for the default generic rules; do not load executable packs.
+- **Rationale**: [pyproject.toml](../../pyproject.toml) already supplies these dependencies and isolated entry points. [PyYAML safe loading](https://pyyaml.org/wiki/PyYAMLDocumentation#loading-yaml) avoids application object construction; the [existing loader](../../src/logsense_agent/config.py) adds duplicate-key and safe error handling. Config-only packs are easier for operators to review and test than executable extensions.
+- **Alternatives considered**: A separate distribution, a rules framework, external inference, and an extension/plugin loader. None is needed for a bounded literal rule format inside the existing local workflow.
+
+## Upstream compatibility and JSON precision
+
+- **Decision**: Extract the common Log Event 1.0 validation and additive encoding from the [Identity codec](../../src/logsense_agent/identity/events.py). Keep each stage's reserved field and collision reason separate. Semantic processing accepts optional parsed and identity objects as documented; identity from any unrecognized version is preserved but not used in matching. Use exact Decimal JSON round trips and preserve present Kafka key bytes, including an empty key.
+- **Rationale**: The [Log Event 1.0 contract](../001-agent-log-ingestion/contracts/event-envelope.md) and [Identity 1.0 contract](../002-identity-sensing/contracts/identified-event.md) define the upstream field names and compatibility. [simplejson](https://simplejson.readthedocs.io/en/latest/) supports Decimal on both sides; a binary float round trip or re-creating known fields would change extension values. A separately versioned semantic block avoids changing either upstream schema.
+- **Alternatives considered**: Validate the entire Identity schema as a prerequisite, publish a semantic-only record, or decode and re-encode numeric extensions as floats. These would reject incomplete but supported events, lose input data, or silently change precision.
+
+## Kafka recovery and lifecycle
+
+- **Decision**: Reuse the Epic 2 producer/consumer and checkpoint loop with a stage-specific transformation, counters, topics, role names, and collision reason. Retain one record in flight, manual confirmed next-offset commits, confirmed starting baselines, ownership fencing, and the existing bounded retry and stop settings for both stages. Extract only behavior shared by the two stages; keep the existing Identity command outwardly unchanged.
+- **Rationale**: The [existing transport](../../src/logsense_agent/identity/transport.py) already pauses partitions, confirms offsets, and fences stale ownership. Its [delivery contract](../002-identity-sensing/contracts/delivery.md) defines at-least-once behavior, including the first record after an `end` baseline. The [Confluent client documentation](https://docs.confluent.io/platform/current/clients/confluent-kafka-python/html/index.html) distinguishes enqueue and producer callback, next offset and current offset, and async commit results. Reusing the verified transport avoids a second interpretation of these boundaries.
+- **Alternatives considered**: Copy the loop, auto-commit on fetch, or add transactions. Copying can introduce behavioral drift; the other options either risk data loss or impose an exactly-once design outside this epic.
+
+## Rule precedence and provenance
+
+- **Decision**: Sort by descending integer priority and evaluate every rule within the first group with matches. Combine compatible claims only within that group. Record each competing known value for a conflicting semantic claim; omit disputed values. Resolve attribute disagreements independently and keep distinct uncontested attributes. Stable rule, condition, evidence, and issue identifiers, not declaration order, govern all result ordering.
+- **Rationale**: These rules implement FR-007 through FR-010 and distinguish missing evidence from contradictory evidence. Lower-priority matches cannot fill gaps or take away `ambiguous`. Decide which statements of meaning are supported before extraction; extraction cannot turn an already classified event into a failed publish or fabricate an outcome. Record paths and rule identifiers rather than copying matching raw fragments.
+- **Alternatives considered**: First-match wins, tie-break by file order, merge all priorities, or abandon ambiguous events. These outcomes can change with incidental order, conceal contradictory evidence, or remove valid events.
+
+## Literal matching, extraction, and work limits
+
+- **Decision**: Limit rules to literal `equals` and `contains` on explicit paths, with opt-in case folding, plus direct-field or single-pair literal delimiter extraction. Require at least one matched non-context condition per rule. Validate nonempty literals, bounded configuration, and per-event comparison work. Use an exact decimal conversion to `duration_ms` with explicitly declared `ms` or `s`, a bounded plain-decimal input range, and no rounding.
+- **Rationale**: Python's [string operations](https://docs.python.org/3/library/stdtypes.html#string-methods) support literal searching and case folding without interpreting arbitrary patterns. [Decimal](https://docs.python.org/3/library/decimal.html) preserves numeric values and permits explicit precision/range limits. Local probes confirmed case fold expansion and that `Decimal` and YAML accept forms broader than the intended rule syntax. Reject duplicate YAML keys, aliases/anchors, non-string text criteria, and unsupported conversions explicitly instead of relying on loader coercion. Work limits prevent an over-budget comparison from silently becoming a non-match or hiding a conflicting winner.
+- **Alternatives considered**: Unrestricted regular expressions, silently truncating the inspected field, treating any passed context clause as semantic evidence, or accepting duration guesses from arbitrary text. These can hide rule conflicts, assert unsupported outcomes, or introduce avoidable operational costs. Literal delimiters without recursive/quoted syntax are sufficient for the first rule packs.
+
+## Verification
+
+- **Decision**: Use synthetic NDJSON fixtures and broker-free unit and schema contract tests. Use the existing `LOGSENSE_TEST_BOOTSTRAP` convention for tests against a dedicated Kafka broker with disposable topics and groups; reuse the repository's Windows stop and bounded polling practices. Keep the two-operator exercise separate from automation.
+- **Rationale**: [pytest's guidance](https://docs.pytest.org/en/stable/explanation/goodpractices.html) supports testing installed packages; [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) is already used for additive result contracts. Broker tests must compare persisted output and committed offsets, not just logs. Regression-run the existing Identity and ingestion paths before claiming shared changes are compatible.
+- **Alternatives considered**: Mock all transport, treat preview parity as proof of Kafka correctness, or count automated checks as human usability observations. None proves the associated acceptance criterion.

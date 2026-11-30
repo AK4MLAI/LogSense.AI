@@ -1,0 +1,21 @@
+semantic:
+  rules_version: "1.0"
+  rules:
+    - id: fixture-request-positive
+      priority: 200
+      match:
+        all:
+          - {id: event, path: parsed.event, operator: equals, value: request.outcome.conflict}
+      claims: {category: request, action: completed, outcome: success}
+    - id: fixture-request-negative
+      priority: 200
+      match:
+        all:
+          - {id: event, path: parsed.event, operator: equals, value: request.outcome.conflict}
+      claims: {category: request, action: completed, outcome: failure}
+    - id: fixture-outcome-only
+      priority: 200
+      match:
+        all:
+          - {id: event, path: parsed.event, operator: equals, value: operation.outcome.confirmed}
+      claims: {outcome: success}

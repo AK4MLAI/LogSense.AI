@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LogSense Semantic Result 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["semantic_version", "resolver_version", "resolved_at", "status", "category", "action", "outcome", "attributes", "rule_ids", "evidence", "conflicts", "extraction_issues"],
+  "properties": {
+    "semantic_version": {"const": "1.0"},
+    "resolver_version": {"type": "string", "minLength": 1},
+    "resolved_at": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "status": {"enum": ["classified", "partial", "unknown", "ambiguous"]},
+    "reason": {"enum": ["no_match", "insufficient_evidence", "classification_limit"]},
+    "category": {"$ref": "#/$defs/token"},
+    "action": {"$ref": "#/$defs/token"},
+    "outcome": {"enum": ["success", "failure", "unknown", "not_applicable"]},
+    "event_type": {"type": "string", "maxLength": 128, "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"},
+    "attributes": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/token"},
+      "properties": {
+        "operation": {"$ref": "#/$defs/text"},
+        "dependency": {"$ref": "#/$defs/text"},
+        "resource_type": {"$ref": "#/$defs/text"},
+        "error_code": {"$ref": "#/$defs/text"},
+        "duration_ms": {"type": "number", "minimum": 0, "exclusiveMaximum": 1000000000000000}
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {"$ref": "#/$defs/text"},
+          {"type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807},
+          {"type": "boolean"}
+        ]
+      }
+    },
+    "rule_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+    "conflicts": {"type": "array", "items": {"$ref": "#/$defs/conflict"}},
+    "extraction_issues": {"type": "array", "items": {"$ref": "#/$defs/issue"}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "unknown"}}},
+      "then": {
+        "required": ["reason"],
+        "not": {"required": ["event_type"]},
+        "properties": {"category": {"const": "unknown"}, "action": {"const": "unknown"}, "outcome": {"const": "unknown"}, "attributes": {"maxProperties": 0}}
+      },
+      "else": {"not": {"required": ["reason"]}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "ambiguous"}}},
+      "then": {"properties": {"conflicts": {"minItems": 1}, "attributes": {"maxProperties": 0}, "extraction_issues": {"maxItems": 0}}},
+      "else": {"properties": {"conflicts": {"maxItems": 0}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "classified"}}},
+      "then": {"$ref": "#/$defs/all_dimensions_known"}
+    },
+    {
+      "if": {"properties": {"status": {"const": "partial"}}},
+      "then": {
+        "not": {"$ref": "#/$defs/all_dimensions_known"},
+        "anyOf": [
+          {"properties": {"category": {"not": {"const": "unknown"}}}},
+          {"properties": {"action": {"not": {"const": "unknown"}}}},
+          {"properties": {"outcome": {"not": {"const": "unknown"}}}},
+          {"required": ["event_type"]},
+          {"properties": {"attributes": {"minProperties": 1}}}
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "all_dimensions_known": {
+      "properties": {
+        "category": {"not": {"const": "unknown"}},
+        "action": {"not": {"const": "unknown"}},
+        "outcome": {"not": {"const": "unknown"}}
+      }
+    },
+    "token": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"},
+    "text": {"type": "string", "minLength": 1, "maxLength": 256},
+    "path": {"type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){1,7}$", "maxLength": 128},
+    "evidence": {
+      "type": "object",
+      "required": ["kind", "rule_id", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["condition", "extraction"]},
+        "rule_id": {"$ref": "#/$defs/id"},
+        "pack_id": {"$ref": "#/$defs/id"},
+        "path": {"$ref": "#/$defs/path"},
+        "condition_id": {"$ref": "#/$defs/id"},
+        "attribute": {"$ref": "#/$defs/token"}
+      },
+      "if": {"properties": {"kind": {"const": "condition"}}},
+      "then": {"required": ["condition_id"], "not": {"required": ["attribute"]}},
+      "else": {"required": ["attribute"], "not": {"required": ["condition_id"]}}
+    },
+    "conflict": {
+      "type": "object",
+      "required": ["field", "candidates"],
+      "additionalProperties": false,
+      "properties": {
+        "field": {"enum": ["category", "action", "outcome", "event_type"]},
+        "candidates": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["value", "rule_ids"],
+            "additionalProperties": false,
+            "properties": {
+              "value": {"type": "string", "minLength": 1, "maxLength": 128},
+              "rule_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
+            }
+          }
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "required": ["attribute", "rule_id", "path", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "attribute": {"$ref": "#/$defs/token"},
+        "rule_id": {"$ref": "#/$defs/id"},
+        "path": {"$ref": "#/$defs/path"},
+        "reason": {"enum": ["missing", "invalid", "conflict", "limit"]}
+      }
+    }
+  }
+}

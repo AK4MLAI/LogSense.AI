@@ -20,9 +20,13 @@ test = ["pytest>=8.3,<10", "jsonschema>=4.23,<5"]
 [project.scripts]
 logsense-agent = "logsense_agent.cli:main"
 logsense-identity = "logsense_agent.identity.cli:main"
+logsense-semantic = "logsense_agent.semantic.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"logsense_agent.semantic" = ["packs/*.yaml"]
 
 [tool.pytest.ini_options]
 markers = ["integration: requires a dedicated local Kafka broker"]

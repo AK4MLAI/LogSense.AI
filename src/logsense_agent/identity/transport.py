@@ -4,9 +4,16 @@ from dataclasses import dataclass
 from threading import Thread
 from time import monotonic
 
-from confluent_kafka import Consumer, KafkaError, KafkaException, Message, Producer, TopicPartition
+from confluent_kafka import (
+    Consumer,
+    KafkaError,
+    KafkaException,
+    Message,
+    Producer,
+    TopicPartition,
+)
 
-from .config import LiveConfig
+from ..stream_config import LiveConfig
 
 _LOG = logging.getLogger(__name__)
 _POLL = 0.05
@@ -43,8 +50,9 @@ def _delivery_error(error: KafkaError) -> TransportError:
 
 
 class KafkaTransport:
-    def __init__(self, config: LiveConfig) -> None:
+    def __init__(self, config: LiveConfig, *, stage: str = "identity") -> None:
         self.config = config
+        self._stage = stage
         self._generation = 0
         self._owners: dict[int, TopicPartition] = {}
         self._baseline: list[TopicPartition] = []
@@ -90,7 +98,7 @@ class KafkaTransport:
             self._problem = TransportError(stage, _reason(error))
         elif (key := (stage, error.code())) not in self._reported_client_errors:
             self._reported_client_errors.add(key)
-            _LOG.warning("identity_client_error stage=%s category=%s", stage, _reason(error))
+            _LOG.warning("%s_client_error stage=%s category=%s", self._stage, stage, _reason(error))
 
     def _on_assign(self, consumer: Consumer, partitions: list[TopicPartition]) -> None:
         self._generation += 1
@@ -111,8 +119,8 @@ class KafkaTransport:
                 if not low <= initial <= high:
                     initial = high if self.config.start_from == "end" else low
                     self._baseline.append(TopicPartition(entry.topic, entry.partition, initial))
-                    _LOG.info("identity_position_reset topic=%s partition=%d offset=%d reason=%s",
-                              entry.topic, entry.partition, initial,
+                    _LOG.info("%s_position_reset topic=%s partition=%d offset=%d reason=%s",
+                              self._stage, entry.topic, entry.partition, initial,
                               "missing" if entry.offset < 0 else "out_of_range")
                 self._owners[entry.partition] = TopicPartition(entry.topic, entry.partition, initial)
             consumer.assign(list(self._owners.values()))
@@ -290,12 +298,12 @@ class KafkaTransport:
                     self._producer.close()
                     producer_closed = True
             except KafkaException:
-                _LOG.debug("identity_cleanup category=producer_close_failed")
+                _LOG.debug("%s_cleanup category=producer_close_failed", self._stage)
             try:
                 self._consumer.close()
                 complete = producer_closed
             except KafkaException:
-                _LOG.debug("identity_cleanup category=consumer_close_failed")
+                _LOG.debug("%s_cleanup category=consumer_close_failed", self._stage)
 
         worker = Thread(target=close_clients, daemon=True)
         worker.start()

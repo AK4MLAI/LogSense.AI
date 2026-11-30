@@ -47,3 +47,16 @@ The separate `logsense-identity` command reads Log Event 1.0 from `logs-raw` and
 Preview needs no broker and writes enriched NDJSON to stdout. Provision separate Kafka topics before running live. See the [Identity Sensing quickstart](specs/002-identity-sensing/quickstart.md) for a sample live configuration and local tests, and the [CLI](specs/002-identity-sensing/contracts/cli-config.md), [event](specs/002-identity-sensing/contracts/identified-event.md), and [delivery](specs/002-identity-sensing/contracts/delivery.md) contracts for details.
 
 The live stage saves progress only after confirmed delivery or a reported invalid-input skip. A crash or uncertain confirmation can cause replay; consumers can reconcile duplicate outputs using the original event ID. Invalid input is reported and skipped by default. If you enable quarantine, provision a topic with restricted access, an appropriate retention policy, and enough room for the original payload encoded as Base64.
+
+## Semantic and Event Understanding
+
+The `logsense-semantic` command interprets individual events from `logs-identified` and publishes them with a versioned semantic result to `logs-semantic` by default. It leaves raw text, identity evidence, and all other upstream data unchanged. Unknown and ambiguous meanings are valid outputs.
+
+```powershell
+& .\.venv\Scripts\logsense-semantic.exe preview --config .\tests\fixtures\semantic\rules.yaml --input .\tests\fixtures\semantic\samples.ndjson
+& .\.venv\Scripts\logsense-semantic.exe run --config .\.logsense-pilot\semantic.yaml
+```
+
+The [Windows quickstart](specs/003-semantic-understanding/quickstart.md) shows how to configure Kafka and compare preview and live results. Preview needs no broker and writes enriched NDJSON to stdout. The [rule contract](specs/003-semantic-understanding/contracts/rules.md) covers the bundled pack, enabling local YAML packs, literal matching, priority, and work limits. A classification limit yields `unknown`; an extraction limit leaves any established classification intact. Neither changes the original event.
+
+The [delivery contract](specs/003-semantic-understanding/contracts/cli-delivery.md) documents replay and offset confirmation. Deliveries may repeat, but retain their original event ID. Malformed input is reported and skipped by default; optional quarantine requires a restricted topic because it retains the original input bytes.

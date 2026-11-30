@@ -5,32 +5,17 @@ import sys
 from pathlib import Path
 
 from ..config import ConfigError
+from ..stream_runtime import preview_events
 from .config import RuleConfig, load_identity_config
-from .events import InvalidInput, decode_event, encode_enriched
-from .resolver import resolve
-from .runtime import IdentityStage
+from .events import decode_event
+from .runtime import IdentityStage, interpret
 from .transport import KafkaTransport, TransportError
 
 _LOG = logging.getLogger(__name__)
 
 
 def _preview(path: Path, rules: RuleConfig) -> int:
-    rejected = False
-    try:
-        with path.open("rb") as stream:
-            for number, line in enumerate(stream, start=1):
-                try:
-                    event = decode_event(line)
-                except InvalidInput as error:
-                    print(f"invalid_input line={number} reason={error}", file=sys.stderr)
-                    rejected = True
-                    continue
-                sys.stdout.buffer.write(encode_enriched(event, dict(resolve(event, rules))) + b"\n")
-        sys.stdout.buffer.flush()
-    except (OSError, ValueError, TypeError, RecursionError, OverflowError):
-        print("identity_failure stage=preview category=read_or_write_failed", file=sys.stderr)
-        return 1
-    return int(rejected)
+    return preview_events(path, "identity", decode_event, lambda event: interpret(event, rules))
 
 
 def main(argv: list[str] | None = None) -> int:
