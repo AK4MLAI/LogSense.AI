@@ -86,17 +86,19 @@ def _path(value: object, label: str, base: Path) -> Path:
     return Path(os.path.abspath(base / _text(value, label)))
 
 
-def _secret(value: object, label: str) -> str:
+def _secret(value: object, label: str, *, resolve: bool) -> str | None:
     name = _text(value, label)
     if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name):
         raise ConfigError(f"{label}: expected an environment variable name")
+    if not resolve:
+        return None
     result = os.environ.get(name)
     if not result:
         raise ConfigError(f"{label}: referenced environment variable is unset or empty")
     return result
 
 
-def _security(value: object, base: Path) -> SecurityConfig:
+def kafka_security(value: object, base: Path, *, resolve: bool = True) -> SecurityConfig:
     prefix = "kafka.security"
     data = _mapping(value, prefix, "protocol", "ssl_ca_location", "sasl_mechanism",
                     "sasl_username_env", "sasl_password_env")
@@ -108,11 +110,12 @@ def _security(value: object, base: Path) -> SecurityConfig:
         if protocol == "PLAINTEXT":
             raise ConfigError(f"{prefix}.ssl_ca_location: TLS is required")
         ca = _path(data["ssl_ca_location"], f"{prefix}.ssl_ca_location", base)
-        try:
-            with ca.open("rb"):
-                pass
-        except OSError:
-            raise ConfigError(f"{prefix}.ssl_ca_location: cannot read CA bundle") from None
+        if resolve:
+            try:
+                with ca.open("rb"):
+                    pass
+            except OSError:
+                raise ConfigError(f"{prefix}.ssl_ca_location: cannot read CA bundle") from None
     if protocol != "SASL_SSL":
         if any(key.startswith("sasl_") for key in data):
             raise ConfigError(f"{prefix}: SASL settings require SASL_SSL")
@@ -121,13 +124,11 @@ def _security(value: object, base: Path) -> SecurityConfig:
     if mechanism not in ("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"):
         raise ConfigError(f"{prefix}.sasl_mechanism: unsupported mechanism")
     return SecurityConfig("SASL_SSL", ca, mechanism,
-                          _secret(data.get("sasl_username_env"), f"{prefix}.sasl_username_env"),
-                          _secret(data.get("sasl_password_env"), f"{prefix}.sasl_password_env"))
+                          _secret(data.get("sasl_username_env"), f"{prefix}.sasl_username_env", resolve=resolve),
+                          _secret(data.get("sasl_password_env"), f"{prefix}.sasl_password_env", resolve=resolve))
 
 
-def _kafka(value: object, base: Path) -> KafkaConfig:
-    data = _mapping(value, "kafka", "bootstrap_servers", "topic", "key_strategy", "security")
-    endpoints = data.get("bootstrap_servers")
+def kafka_servers(endpoints: object) -> tuple[str, ...]:
     if not isinstance(endpoints, list) or not endpoints:
         raise ConfigError("kafka.bootstrap_servers: expected a nonempty list")
     servers: list[str] = []
@@ -142,14 +143,25 @@ def _kafka(value: object, base: Path) -> KafkaConfig:
             except ValueError:
                 raise ConfigError("kafka.bootstrap_servers: invalid IPv6 address") from None
         servers.append(server)
-    topic = _text(data.get("topic", "logs-raw"), "kafka.topic")
+    return tuple(servers)
+
+
+def kafka_topic(value: object, label: str) -> str:
+    topic = _text(value, label)
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,249}", topic) or topic in (".", ".."):
-        raise ConfigError("kafka.topic: invalid topic name")
+        raise ConfigError(f"{label}: invalid topic name")
+    return topic
+
+
+def _kafka(value: object, base: Path) -> KafkaConfig:
+    data = _mapping(value, "kafka", "bootstrap_servers", "topic", "key_strategy", "security")
+    servers = kafka_servers(data.get("bootstrap_servers"))
+    topic = kafka_topic(data.get("topic", "logs-raw"), "kafka.topic")
     strategy = data.get("key_strategy", "source_id")
     if strategy not in ("source_id", "event_id"):
         raise ConfigError("kafka.key_strategy: expected source_id or event_id")
-    return KafkaConfig(tuple(servers), topic, "event_id" if strategy == "event_id" else "source_id",
-                       _security(data.get("security", {}), base))
+    return KafkaConfig(servers, topic, "event_id" if strategy == "event_id" else "source_id",
+                       kafka_security(data.get("security", {}), base))
 
 
 def _sources(value: object, base: Path, parser_names: frozenset[str]) -> tuple[SourceConfig, ...]:
@@ -183,8 +195,7 @@ def _sources(value: object, base: Path, parser_names: frozenset[str]) -> tuple[S
     return tuple(sources)
 
 
-def load_config(path: Path, parser_names: frozenset[str] = frozenset()) -> AgentConfig:
-    path = path.absolute()
+def load_yaml(path: Path) -> object:
     try:
         value: object = yaml.load(path.read_text(encoding="utf-8-sig"), Loader=_ConfigLoader)
     except (OSError, UnicodeError):
@@ -193,10 +204,20 @@ def load_config(path: Path, parser_names: frozenset[str] = frozenset()) -> Agent
         raise
     except (yaml.YAMLError, ValueError, OverflowError, RecursionError):
         raise ConfigError("configuration: invalid YAML") from None
-    data = _mapping(value, "configuration", "agent", "kafka", "sources")
-    agent = _mapping(data.get("agent", {}), "agent", "log_level")
+    return value
+
+
+def agent_log_level(value: object) -> str:
+    agent = _mapping(value, "agent", "log_level")
     log_level = _text(agent.get("log_level", "INFO"), "agent.log_level")
     if log_level not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
         raise ConfigError("agent.log_level: unsupported severity")
+    return log_level
+
+
+def load_config(path: Path, parser_names: frozenset[str] = frozenset()) -> AgentConfig:
+    path = path.absolute()
+    data = _mapping(load_yaml(path), "configuration", "agent", "kafka", "sources")
+    log_level = agent_log_level(data.get("agent", {}))
     return AgentConfig(_kafka(data.get("kafka"), path.parent),
                        _sources(data.get("sources"), path.parent, parser_names), log_level)

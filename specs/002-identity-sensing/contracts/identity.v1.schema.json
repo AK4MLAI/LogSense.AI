@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LogSense Identity 1.0",
+  "type": "object",
+  "required": ["identity_version", "resolver_version", "resolved_at", "identity_status", "dimensions"],
+  "additionalProperties": false,
+  "properties": {
+    "identity_version": {"const": "1.0"},
+    "resolver_version": {"$ref": "#/$defs/nonempty"},
+    "resolved_at": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "identity_status": {"enum": ["resolved", "partial", "unknown", "conflict"]},
+    "dimensions": {
+      "type": "object",
+      "required": ["application", "service", "component", "host", "instance", "environment"],
+      "additionalProperties": false,
+      "properties": {
+        "application": {"$ref": "#/$defs/dimension"},
+        "service": {"$ref": "#/$defs/dimension"},
+        "component": {"$ref": "#/$defs/dimension"},
+        "host": {"$ref": "#/$defs/dimension"},
+        "instance": {"$ref": "#/$defs/dimension"},
+        "environment": {"$ref": "#/$defs/dimension"}
+      }
+    }
+  },
+  "$defs": {
+    "nonempty": {"type": "string", "minLength": 1},
+    "dimension": {
+      "type": "object",
+      "required": ["status", "value", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["resolved", "unknown", "conflict"]},
+        "value": {"type": ["string", "null"]},
+        "rule_id": {"$ref": "#/$defs/nonempty"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "resolved"}}},
+          "then": {
+            "required": ["rule_id"],
+            "properties": {
+              "value": {"$ref": "#/$defs/nonempty"},
+              "evidence": {"contains": {"properties": {"disposition": {"const": "supporting"}}}}
+            }
+          },
+          "else": {"not": {"required": ["rule_id"]}, "properties": {"value": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "unknown"}}},
+          "then": {"properties": {"evidence": {"maxItems": 0}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "conflict"}}},
+          "then": {
+            "properties": {
+              "evidence": {
+                "contains": {"properties": {"disposition": {"const": "conflicting"}}},
+                "minContains": 2
+              }
+            }
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["kind", "rule_id", "original_value", "normalized_value", "normalization", "disposition"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["source_profile", "parsed_identity_field", "source_metadata", "configured_extraction"]},
+        "rule_id": {"$ref": "#/$defs/nonempty"},
+        "field_path": {"$ref": "#/$defs/nonempty"},
+        "profile_id": {"$ref": "#/$defs/nonempty"},
+        "original_value": {"$ref": "#/$defs/nonempty"},
+        "normalized_value": {"$ref": "#/$defs/nonempty"},
+        "normalization": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["trim", "strip_prefix", "strip_suffix", "lower", "upper", "alias"]}
+        },
+        "disposition": {"enum": ["supporting", "conflicting", "lower_rank"]}
+      },
+      "if": {"properties": {"kind": {"const": "source_profile"}}},
+      "then": {"required": ["profile_id"], "not": {"required": ["field_path"]}},
+      "else": {"required": ["field_path"], "not": {"required": ["profile_id"]}}
+    }
+  }
+}

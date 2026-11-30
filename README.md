@@ -34,3 +34,16 @@ The agent starts from the end of existing files by default. Set `read_from: begi
 - The agent reads regular local UTF-8 files. `java` recognizes the common Spring Boot and time-only Java headers and stack trace forms described in the [parsing decisions](specs/001-agent-log-ingestion/research.md#java-and-spring-boot-parsing). Pending entries close at a recognized boundary, after one second of idle time observed on a poll, or on shutdown. Later continuations may be published separately.
 - Delivery is confirmed only after a Kafka acknowledgement. The client retries for up to 10 seconds per enqueued event. It buffers at most 1,000 events or 16 MiB in the producer, whichever limit is reached first; the agent pauses reads when the queue is full. On shutdown it gives collected work up to 5 seconds to deliver before marking unfinished work, within a 10-second shutdown deadline under supported local operation.
 - Positions and pending work are in memory. An outage, forced stop, invalid UTF-8, or a record exceeding the 900 KiB event value limit can leave data unconfirmed. The agent reports affected work rather than publishing truncated content. There is no guaranteed rotation/truncation recovery, restart replay, or exactly-once delivery across failures.
+
+## Identity Sensing
+
+The separate `logsense-identity` command reads Log Event 1.0 from `logs-raw` and publishes it with a versioned identity result to `logs-identified` by default. It leaves all original fields unchanged. Each of the six identity dimensions reports its evidence, or is marked unknown or conflicting without guessing.
+
+```powershell
+& .\.venv\Scripts\logsense-identity.exe preview --config .\tests\fixtures\identity\rules.yaml --input .\tests\fixtures\identity\samples.ndjson
+& .\.venv\Scripts\logsense-identity.exe run --config .\.logsense-pilot\identity.yaml
+```
+
+Preview needs no broker and writes enriched NDJSON to stdout. Provision separate Kafka topics before running live. See the [Identity Sensing quickstart](specs/002-identity-sensing/quickstart.md) for a sample live configuration and local tests, and the [CLI](specs/002-identity-sensing/contracts/cli-config.md), [event](specs/002-identity-sensing/contracts/identified-event.md), and [delivery](specs/002-identity-sensing/contracts/delivery.md) contracts for details.
+
+The live stage saves progress only after confirmed delivery or a reported invalid-input skip. A crash or uncertain confirmation can cause replay; consumers can reconcile duplicate outputs using the original event ID. Invalid input is reported and skipped by default. If you enable quarantine, provision a topic with restricted access, an appropriate retention policy, and enough room for the original payload encoded as Base64.

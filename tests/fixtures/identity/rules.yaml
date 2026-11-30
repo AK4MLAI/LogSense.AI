@@ -1,0 +1,23 @@
+rules:
+  field_mappings:
+    - {id: application, dimension: application, path: parsed.application, kind: parsed_identity_field}
+    - {id: service, dimension: service, path: parsed.service, kind: parsed_identity_field}
+    - {id: component, dimension: component, path: parsed.component, kind: parsed_identity_field}
+    - {id: logger, dimension: component, path: parsed.logger, kind: configured_extraction}
+    - {id: host, dimension: host, path: parsed.host, kind: parsed_identity_field}
+    - {id: instance, dimension: instance, path: parsed.instance, kind: parsed_identity_field}
+    - {id: environment, dimension: environment, path: parsed.environment, kind: parsed_identity_field}
+    - {id: deployment-service, dimension: service, path: attributes.deployment.service, kind: configured_extraction}
+  profiles:
+    - id: profile-app
+      match: {source_id: profile}
+      values: {application: billing, environment: development}
+    - id: profile-a
+      match: {source_id: conflict}
+      values: {service: a}
+    - id: profile-b
+      match: {source_location: conflict.log}
+      values: {service: b}
+  normalization:
+    environment:
+      aliases: {development: dev}
