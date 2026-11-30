@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LogSense Log Event 1.0",
+  "type": "object",
+  "required": ["event_id", "schema_version", "collected_at", "ingested_at", "source", "raw", "parsed", "attributes"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "schema_version": { "const": "1.0" },
+    "collected_at": { "$ref": "#/$defs/utcDateTime" },
+    "ingested_at": { "$ref": "#/$defs/utcDateTime" },
+    "source": {
+      "type": "object",
+      "required": ["source_id", "source_type", "source_location"],
+      "properties": {
+        "source_id": { "type": "string", "minLength": 1 },
+        "source_type": { "type": "string", "minLength": 1 },
+        "source_location": { "type": "string", "minLength": 1 },
+        "position": {
+          "type": "object",
+          "required": ["start", "end"],
+          "properties": {
+            "start": { "type": "integer", "minimum": 0 },
+            "end": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "raw": {
+      "type": "object",
+      "required": ["content"],
+      "properties": {
+        "content": { "type": "string", "minLength": 1 }
+      }
+    },
+    "parsed": {
+      "type": "object",
+      "required": ["status"],
+      "dependentRequired": { "parser_version": ["parser"] },
+      "properties": {
+        "status": { "enum": ["successful", "partial", "unsuccessful", "not_attempted"] },
+        "parser": { "type": "string", "minLength": 1 },
+        "parser_version": { "type": "string", "minLength": 1 },
+        "event_timestamp": { "$ref": "#/$defs/utcDateTime" },
+        "level": { "type": "string" },
+        "service": { "type": "string" },
+        "component": { "type": "string" },
+        "host": { "type": "string" },
+        "environment": { "type": "string" },
+        "namespace": { "type": "string" },
+        "container": { "type": "string" },
+        "pod": { "type": "string" },
+        "process_id": { "type": "integer", "minimum": 0 },
+        "thread": { "type": "string" },
+        "logger": { "type": "string" },
+        "message": { "type": "string" },
+        "exception_class": { "type": "string" },
+        "exception_message": { "type": "string" },
+        "stack_trace": { "type": "string" }
+      },
+      "if": { "properties": { "status": { "const": "not_attempted" } } },
+      "then": {
+        "properties": { "status": {} },
+        "additionalProperties": false
+      }
+    },
+    "attributes": { "type": "object" }
+  },
+  "$defs": {
+    "utcDateTime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  }
+}

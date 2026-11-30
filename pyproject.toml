@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "logsense-agent"
+version = "0.1.0"
+description = "Collect local application logs and publish them to Kafka."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "PyYAML>=6.0.3,<7",
+    "confluent-kafka>=2.16.2,<2.17",
+]
+
+[project.scripts]
+logsense-agent = "logsense_agent.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

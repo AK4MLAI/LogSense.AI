@@ -1,1 +1,36 @@
 # LogSense.AI
+
+LogSense Agent follows local application log files and sends versioned JSON events to Kafka. It preserves the original UTF-8 text, including line endings, even when a log format is unknown. An optional profile groups common Java stack traces and extracts recognizable Java and Spring Boot fields.
+
+## Run locally on Windows
+
+Use CPython 3.13 (x64) and a reachable Kafka broker. Create the topic before starting the agent; the default is `logs-raw`. The [Windows quickstart](specs/001-agent-log-ingestion/quickstart.md) shows how to start a local broker, configure two sources, and verify delivery.
+
+```powershell
+py -3.13 -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -e .
+```
+
+Save a configuration such as the following in `.logsense-pilot\agent.yaml`. A relative log path is resolved from the YAML file's directory. Keep local configuration and logs out of version control.
+
+```yaml
+kafka:
+  bootstrap_servers: ['localhost:9092']
+sources:
+  - source_id: pilot-app
+    source_type: file
+    path: './application.log'
+    parser: java
+```
+
+```powershell
+& .\.venv\Scripts\logsense-agent.exe --config .\.logsense-pilot\agent.yaml
+```
+
+The agent starts from the end of existing files by default. Set `read_from: beginning` to include existing records, or omit `parser` to publish without interpretation. Wait for source readiness before appending records when following from the end. Use `Ctrl+C` to stop; startup, delivery status, and shutdown results appear on stderr. The [CLI contract](specs/001-agent-log-ingestion/contracts/cli-config.md) documents configuration, TLS and environment-variable credentials, and exit status. The [event contract](specs/001-agent-log-ingestion/contracts/event-envelope.md) describes the Kafka key and payload.
+
+## Pilot limits
+
+- The agent reads regular local UTF-8 files. `java` recognizes the common Spring Boot and time-only Java headers and stack trace forms described in the [parsing decisions](specs/001-agent-log-ingestion/research.md#java-and-spring-boot-parsing). Pending entries close at a recognized boundary, after one second of idle time observed on a poll, or on shutdown. Later continuations may be published separately.
+- Delivery is confirmed only after a Kafka acknowledgement. The client retries for up to 10 seconds per enqueued event. It buffers at most 1,000 events or 16 MiB in the producer, whichever limit is reached first; the agent pauses reads when the queue is full. On shutdown it gives collected work up to 5 seconds to deliver before marking unfinished work, within a 10-second shutdown deadline under supported local operation.
+- Positions and pending work are in memory. An outage, forced stop, invalid UTF-8, or a record exceeding the 900 KiB event value limit can leave data unconfirmed. The agent reports affected work rather than publishing truncated content. There is no guaranteed rotation/truncation recovery, restart replay, or exactly-once delivery across failures.
