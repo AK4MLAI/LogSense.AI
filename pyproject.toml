@@ -25,6 +25,7 @@ logsense-semantic = "logsense_agent.semantic.cli:main"
 logsense-noise = "logsense_agent.noise.cli:main"
 logsense-pattern = "logsense_agent.pattern.cli:main"
 logsense-correlate = "logsense_agent.correlation.cli:main"
+logsense-root-cause = "logsense_agent.root_cause.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

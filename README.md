@@ -97,3 +97,17 @@ The `logsense-correlate` command reads `logs-pattern-analyzed` and publishes eve
 Preview needs no broker and includes the original log data. The [Windows quickstart](specs/006-transaction-request-correlation/quickstart.md) shows how to configure and verify a live run. The [configuration contract](specs/006-transaction-request-correlation/contracts/correlation-config.md) covers mappings, precedence, time, and state limits. The [event contract](specs/006-transaction-request-correlation/contracts/correlation-event.md) explains confirmed membership, probable references, and unresolved results. Time proximity alone cannot establish a relationship, and correlation does not establish cause. Added evidence and diagnostics do not copy normalized identifier values or raw messages.
 
 Groups expire as their scope's observed time advances. Capacity may evict a group, and restart clears all observed context. Prior outputs are not rewritten. Route all events for a scope to the same running stage when they need cross-service links. The [delivery contract](specs/006-transaction-request-correlation/contracts/cli-delivery.md) covers confirmed checkpoints, replay, and optional restricted quarantine.
+
+## Root-Cause and Recoverability Analysis
+
+The `logsense-root-cause` command reads `logs-correlated` and publishes every supported event to `logs-root-cause-analyzed` by default, preserving the original values and key and adding one versioned `root_cause_analysis` snapshot. Install or refresh the existing editable package to register the command.
+
+```powershell
+& .\.venv\Scripts\python.exe -m pip install -e .
+& .\.venv\Scripts\logsense-root-cause.exe preview --config .\tests\fixtures\root_cause\analysis.yaml --input .\tests\fixtures\root_cause\samples.ndjson
+& .\.venv\Scripts\logsense-root-cause.exe run --config .\.logsense-pilot\root-cause.yaml
+```
+
+In the [analysis settings](specs/007-root-cause-recoverability/contracts/analysis-config.md), choose the rule packs, approved fact sources, operation scope, recovery indicators, and finite limits. Only opening or confirmed members can contribute group evidence. The [event contract](specs/007-root-cause-recoverability/contracts/root-cause-event.md) distinguishes candidate causes, contributors, and symptoms from a separate operation recovery assessment. Review its rule IDs, source events, contrary evidence, and limitations before drawing a conclusion. A nearby success, missing error, or expired window does not prove recovery. The stage does not execute remediation.
+
+Preview needs no broker and emits original log data, so protect its output. The addition and diagnostics do not copy private values. The [Windows quickstart](specs/007-root-cause-recoverability/quickstart.md) shows preview and dedicated Kafka validation. Windows expire as observed ingestion time advances; capacity can evict a window, late input cannot change it, and restart starts empty. Route one upstream group's observations to one analyzer when shared history is required. Earlier outputs are not rewritten. The [delivery contract](specs/007-root-cause-recoverability/contracts/cli-delivery.md) explains confirmed checkpoints, replay, and restricted quarantine.

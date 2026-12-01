@@ -1,0 +1,64 @@
+root_cause_analysis:
+  limits:
+    max_active_scopes: 20
+    max_events_per_scope: 50
+    scope_lifetime_seconds: 300
+    allowed_lateness_seconds: 60
+    max_retained_facts_per_scope: 250
+    max_evidence_per_result: 32
+    max_comparisons_per_event: 5000
+  operation: {mode: field, field: operation_id}
+  facts:
+    event_type: {source: semantic.event_type, type: text}
+    operation_id: {source: attributes.operation_id, type: text}
+    dependency: {source: semantic.attributes.dependency, type: text}
+  packs:
+    - id: example-operations
+      rules:
+        - id: dependency-timeout
+          version: "1.0"
+          type: candidate_cause
+          scope: operation
+          subject: dependency
+          support:
+            id: timeout
+            anchor: [{field: event_type, op: eq, value: dependency.call.timed_out}]
+        - id: repeated-retry
+          version: "1.0"
+          type: contributing_condition
+          scope: operation
+          subject: dependency
+          support:
+            id: retry-pair
+            anchor: [{field: event_type, op: eq, value: operation.retry.started}]
+            related: [{field: event_type, op: eq, value: operation.retry.started}]
+            relations: [{kind: same_value, anchor_field: dependency, related_field: dependency}]
+        - id: linked-operation-failure
+          version: "1.0"
+          type: symptom
+          scope: operation
+          subject: dependency
+          support:
+            id: linked-failure
+            anchor: [{field: event_type, op: eq, value: operation.failed}]
+            related: [{field: event_type, op: eq, value: dependency.call.timed_out}]
+            relations:
+              - {kind: same_value, anchor_field: dependency, related_field: dependency}
+              - {kind: application_before}
+        - id: terminal-operation-failure
+          version: "1.0"
+          type: terminal_failure
+          when: [{field: event_type, op: eq, value: operation.failed}]
+        - id: explicit-completion
+          version: "1.0"
+          type: recovery_success
+          when: [{field: event_type, op: eq, value: operation.completed}]
+        - id: retry-success
+          version: "1.0"
+          type: recovery_success
+          when: [{field: event_type, op: eq, value: operation.retry.completed}]
+          supersedes: [terminal-operation-failure]
+        - id: retry-in-progress
+          version: "1.0"
+          type: active
+          when: [{field: event_type, op: eq, value: operation.retry.started}]

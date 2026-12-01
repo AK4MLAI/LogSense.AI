@@ -42,7 +42,7 @@ def _event_id(value: object) -> TypeGuard[str]:
         return False
 
 
-def decode_event(wire: bytes | None, *, addition: str) -> JsonObject:
+def decode_event(wire: bytes | None, *, addition: str, base_only: bool = False) -> JsonObject:
     if wire is None:
         raise InvalidInput("missing_value")
     try:
@@ -72,7 +72,7 @@ def decode_event(wire: bytes | None, *, addition: str) -> JsonObject:
             and isinstance(root.get("attributes"), dict) and (parsed is None or isinstance(parsed, dict))):
         raise InvalidInput("invalid_envelope")
     identity = root.get("identity")
-    if identity is not None and not isinstance(identity, dict):
+    if not base_only and identity is not None and not isinstance(identity, dict):
         raise InvalidInput("invalid_envelope")
     if "position" in source:
         position = source["position"]

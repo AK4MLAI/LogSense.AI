@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LogSense Root-Cause Analysis 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["root_cause_analysis_version", "status", "reason", "findings", "recovery", "limitations", "history_partial", "lifecycle", "omitted_findings"],
+  "properties": {
+    "root_cause_analysis_version": {"const": "1.0"},
+    "status": {"enum": ["analyzed", "no_findings", "insufficient_evidence", "not_analyzed"]},
+    "reason": {"type": "string"},
+    "scope": {"$ref": "#/$defs/scope"},
+    "findings": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/finding"}},
+    "recovery": {"$ref": "#/$defs/recovery"},
+    "limitations": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["correlation_missing", "correlation_unsupported", "correlation_unassigned", "membership_conflict",
+          "upstream_detail_limited", "missing_operation", "missing_evidence", "late", "history_gap",
+          "event_limit", "fact_limit", "evidence_limit", "work_limit"]
+      }
+    },
+    "history_partial": {"type": "boolean"},
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expired_scopes", "evicted_scopes"],
+      "properties": {
+        "expired_scopes": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "evicted_scopes": {"type": "integer", "minimum": 0, "maximum": 1}
+      }
+    },
+    "omitted_findings": {"type": "integer", "minimum": 0}
+  },
+  "oneOf": [
+    {"properties": {"status": {"const": "analyzed"}, "reason": {"const": "matched"}, "findings": {"minItems": 1}}, "required": ["scope"]},
+    {"properties": {"status": {"const": "no_findings"}, "reason": {"const": "no_rule_match"}, "findings": {"maxItems": 0}}, "required": ["scope"]},
+    {"properties": {"status": {"const": "insufficient_evidence"}, "reason": {"enum": ["missing_scope", "missing_evidence", "late", "history_gap", "evidence_limit", "work_limit"]}, "findings": {"maxItems": 0}}},
+    {"properties": {"status": {"const": "not_analyzed"}, "reason": {"enum": ["disabled", "rule_failure", "state_failure"]}, "findings": {"maxItems": 0}}}
+  ],
+  "allOf": [
+    {
+      "if": {"not": {"required": ["scope"]}},
+      "then": {"properties": {"recovery": {"properties": {"status": {"enum": ["unknown", "not_assessed"]}}}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "not_analyzed"}}},
+      "then": {
+        "properties": {
+          "lifecycle": {"properties": {"expired_scopes": {"const": 0}, "evicted_scopes": {"const": 0}}},
+          "omitted_findings": {"const": 0},
+          "recovery": {"properties": {"reason": {"enum": ["disabled", "analysis_failure"]}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"reason": {"const": "disabled"}}},
+      "then": {"properties": {"recovery": {"properties": {"status": {"const": "not_assessed"}, "reason": {"const": "disabled"}}}}}
+    }
+  ],
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+    "condition": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"},
+    "eventId": {"type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group_ref", "membership", "membership_conflict"],
+      "properties": {
+        "group_ref": {"type": "string", "pattern": "^cg-[0-9a-f]{64}$"},
+        "membership": {"enum": ["opening_member", "member"]},
+        "membership_conflict": {"type": "boolean"},
+        "operation_basis": {"enum": ["group", "mapped"]}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "source", "reference", "condition_id", "rule_id", "rule_version", "role", "membership_conflict"],
+      "properties": {
+        "event_id": {"$ref": "#/$defs/eventId"},
+        "source": {"enum": ["event", "identity", "semantic", "pattern_analysis", "correlation", "configuration"]},
+        "reference": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"},
+        "condition_id": {"$ref": "#/$defs/condition"},
+        "rule_id": {"$ref": "#/$defs/identifier"},
+        "rule_version": {"$ref": "#/$defs/identifier"},
+        "role": {"enum": ["supporting", "contradicting", "success", "failure", "superseded", "active"]},
+        "membership_conflict": {"type": "boolean"}
+      }
+    },
+    "evidenceList": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/evidence"}
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "scope", "subject_event_id", "rule_id", "rule_version", "supporting_evidence", "contradicting_evidence", "qualified"],
+      "properties": {
+        "type": {"enum": ["candidate_cause", "contributing_condition", "symptom"]},
+        "scope": {"enum": ["group", "operation"]},
+        "subject_event_id": {"$ref": "#/$defs/eventId"},
+        "rule_id": {"$ref": "#/$defs/identifier"},
+        "rule_version": {"$ref": "#/$defs/identifier"},
+        "supporting_evidence": {"$ref": "#/$defs/evidenceList", "minItems": 1, "items": {"properties": {"role": {"const": "supporting"}}}},
+        "contradicting_evidence": {"$ref": "#/$defs/evidenceList", "items": {"properties": {"role": {"const": "contradicting"}}}},
+        "qualified": {"type": "boolean"},
+        "strength": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["level", "basis"],
+          "properties": {
+            "level": {"enum": ["limited", "moderate", "strong"]},
+            "basis": {"type": "array", "minItems": 1, "maxItems": 9, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}}
+          }
+        }
+      },
+      "if": {"properties": {"type": {"const": "symptom"}}},
+      "then": {"not": {"required": ["strength"]}},
+      "else": {"required": ["strength"]}
+    },
+    "recovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason", "evidence"],
+      "properties": {
+        "status": {"enum": ["recovered", "failed", "ongoing", "unknown", "not_assessed"]},
+        "reason": {"type": "string"},
+        "evidence": {
+          "$ref": "#/$defs/evidenceList",
+          "items": {"properties": {"role": {"enum": ["success", "failure", "superseded", "active"]}}}
+        }
+      },
+      "oneOf": [
+        {"properties": {"status": {"const": "recovered"}, "reason": {"const": "success_indicator"}, "evidence": {"contains": {"$ref": "#/$defs/successEvidence"}}}},
+        {"properties": {"status": {"const": "recovered"}, "reason": {"const": "superseding_success"}, "evidence": {
+          "allOf": [{"contains": {"$ref": "#/$defs/successEvidence"}}, {"contains": {"properties": {"role": {"const": "superseded"}}}}]
+        }}},
+        {"properties": {"status": {"const": "failed"}, "reason": {"const": "terminal_failure"}, "evidence": {"contains": {"$ref": "#/$defs/failureEvidence"}}}},
+        {"properties": {"status": {"const": "ongoing"}, "reason": {"const": "active_indicator"}, "evidence": {"contains": {"properties": {"role": {"const": "active"}}}}}},
+        {"properties": {"status": {"const": "unknown"}, "reason": {"const": "terminal_conflict"}, "evidence": {
+          "allOf": [{"contains": {"$ref": "#/$defs/successEvidence"}}, {"contains": {"$ref": "#/$defs/failureEvidence"}}]
+        }}},
+        {"properties": {"status": {"const": "unknown"}, "reason": {"enum": ["no_indicator", "missing_scope", "missing_operation", "missing_evidence", "late", "history_gap", "evidence_limit", "work_limit", "analysis_failure"]}}},
+        {"properties": {"status": {"const": "not_assessed"}, "reason": {"enum": ["disabled", "not_applicable"]}, "evidence": {"maxItems": 0}}}
+      ]
+    },
+    "successEvidence": {"properties": {"role": {"const": "success"}}},
+    "failureEvidence": {"properties": {"role": {"const": "failure"}}}
+  }
+}
