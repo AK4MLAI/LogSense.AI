@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Correlation 1.0 event addition",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "correlation_version", "status", "reason", "conflict", "history_truncated",
+    "evidence", "omitted_evidence", "expired_groups", "evicted_groups"
+  ],
+  "properties": {
+    "correlation_version": {"const": "1.0"},
+    "status": {"enum": ["confirmed", "probable", "ambiguous", "incomplete", "uncorrelated", "not_analyzed"]},
+    "reason": {"type": "string"},
+    "time_basis": {"$ref": "#/$defs/timeBasis"},
+    "group": {"$ref": "#/$defs/group"},
+    "conflict": {"type": "boolean"},
+    "conflict_policy": {"const": "prefer_precedence"},
+    "history_truncated": {"type": "boolean"},
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+    "evidence_issues": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/evidenceIssue"}},
+    "omitted_evidence": {"$ref": "#/$defs/count"},
+    "expired_groups": {"$ref": "#/$defs/count"},
+    "evicted_groups": {"$ref": "#/$defs/count"}
+  },
+  "oneOf": [
+    {
+      "required": ["group", "time_basis"],
+      "properties": {"status": {"const": "confirmed"}, "reason": {"const": "confirmed_match"}, "group": {"properties": {"relation": {"const": "member"}}}, "evidence": {"minItems": 1}}
+    },
+    {
+      "required": ["group", "time_basis"],
+      "properties": {"status": {"const": "probable"}, "reason": {"const": "qualified_match"}, "group": {"properties": {"relation": {"const": "probable_reference"}}}, "evidence": {"minItems": 1}}
+    },
+    {
+      "not": {"required": ["group"]},
+      "properties": {"status": {"const": "ambiguous"}, "reason": {"enum": ["competing_candidates", "identifier_conflict", "trace_conflict"]}, "conflict": {"const": true}, "evidence": {"minItems": 1}}
+    },
+    {
+      "required": ["group", "time_basis"],
+      "properties": {"status": {"const": "incomplete"}, "reason": {"const": "awaiting_peer"}, "group": {"properties": {"relation": {"const": "opening_member"}}}, "evidence": {"minItems": 1}}
+    },
+    {
+      "not": {"required": ["group"]},
+      "properties": {"status": {"const": "incomplete"}, "reason": {"enum": ["missing_scope", "missing_time", "late", "unresolved_parent", "missing_rule_evidence", "scope_limit", "identifier_limit"]}}
+    },
+    {
+      "not": {"required": ["group"]},
+      "properties": {"status": {"const": "uncorrelated"}, "reason": {"enum": ["no_usable_identifier", "no_matching_rule"]}}
+    },
+    {
+      "not": {"required": ["group"]},
+      "properties": {"status": {"const": "not_analyzed"}, "reason": {"enum": ["disabled", "rule_failure", "state_failure"]}}
+    }
+  ],
+  "dependentSchemas": {
+    "conflict_policy": {"properties": {"conflict": {"const": true}}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "timeBasis": {"enum": ["event", "ingestion"]},
+    "utc": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "groupRef": {"type": "string", "pattern": "^cg-[a-f0-9]{64}$"},
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "relation"],
+      "properties": {
+        "ref": {"$ref": "#/$defs/groupRef"},
+        "relation": {"enum": ["opening_member", "member", "probable_reference"]},
+        "first_observed_at": {"$ref": "#/$defs/utc"},
+        "last_observed_at": {"$ref": "#/$defs/utc"},
+        "retention_seconds": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "member_count": {"type": "integer", "minimum": 1},
+        "detail_limited": {"type": "boolean"}
+      },
+      "if": {"properties": {"relation": {"const": "probable_reference"}}},
+      "then": {"maxProperties": 2},
+      "else": {"required": ["first_observed_at", "last_observed_at", "retention_seconds", "member_count", "detail_limited"]}
+    },
+    "identifierType": {"enum": ["request_id", "correlation_id", "transaction_id", "trace_id", "span_id", "parent_span_id", "workflow_id"]},
+    "fieldPath": {"type": "array", "minItems": 2, "maxItems": 8, "items": {"type": "string", "minLength": 1, "maxLength": 128}},
+    "evidenceIssue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "field", "reason"],
+      "properties": {
+        "type": {"$ref": "#/$defs/identifierType"},
+        "field": {"$ref": "#/$defs/fieldPath"},
+        "reason": {"enum": ["missing_field", "invalid_value", "normalization_failed", "unsupported_enrichment", "unresolved_value"]}
+      }
+    },
+    "identifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "field", "operations"],
+      "properties": {
+        "type": {"$ref": "#/$defs/identifierType"},
+        "field": {"$ref": "#/$defs/fieldPath"},
+        "operations": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["trim", "remove_prefix", "remove_suffix", "lower", "upper", "validate_format"]}
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "identifiers"],
+      "dependentRequired": {
+        "rule_id": ["rule_version"],
+        "rule_version": ["rule_id"],
+        "witness_event_id": ["group_ref", "witness_identifiers"],
+        "trace_witness_event_id": ["trace_witness_identifiers"],
+        "trace_witness_identifiers": ["trace_witness_event_id"]
+      },
+      "properties": {
+        "kind": {"enum": ["opening", "exact", "composite", "parent_child", "time_bounded", "identifier_conflict", "rejected_candidate"]},
+        "rule_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+        "rule_version": {"const": "1.0"},
+        "group_ref": {"$ref": "#/$defs/groupRef"},
+        "witness_event_id": {"type": "string", "format": "uuid"},
+        "trace_witness_event_id": {"type": "string", "format": "uuid"},
+        "identifiers": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/identifier"}},
+        "witness_identifiers": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/identifier"}},
+        "trace_witness_identifiers": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/identifier"}},
+        "time_condition": {"$ref": "#/$defs/timeCondition"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"const": "opening"}}},
+          "then": {"required": ["rule_id", "group_ref"]}
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["exact", "composite", "parent_child", "time_bounded", "rejected_candidate"]}}},
+          "then": {"required": ["rule_id", "witness_event_id"]}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "time_bounded"}}},
+          "then": {"required": ["time_condition"]}
+        }
+      ]
+    },
+    "timeCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observed_at", "candidate_last_observed_at", "observed_basis", "candidate_basis", "max_difference_seconds"],
+      "properties": {
+        "observed_at": {"$ref": "#/$defs/utc"},
+        "candidate_last_observed_at": {"$ref": "#/$defs/utc"},
+        "observed_basis": {"$ref": "#/$defs/timeBasis"},
+        "candidate_basis": {"$ref": "#/$defs/timeBasis"},
+        "max_difference_seconds": {"type": "integer", "minimum": 1, "maximum": 2147483647}
+      }
+    }
+  }
+}

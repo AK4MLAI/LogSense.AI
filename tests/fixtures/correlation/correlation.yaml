@@ -1,0 +1,27 @@
+correlation:
+  enabled: true
+  scope:
+    fields: [[attributes, deployment]]
+  identifiers:
+    - type: request_id
+      field: [attributes, request_id]
+      normalization: {trim: true}
+    - type: transaction_id
+      field: [attributes, transaction_id]
+      normalization: {trim: true}
+    - type: workflow_id
+      field: [attributes, workflow_id]
+      normalization: {trim: true}
+  rules:
+    - {id: transaction, priority: 10, kind: exact, identifier: transaction_id, opens_group: true}
+    - {id: request, priority: 20, kind: exact, identifier: request_id, opens_group: true}
+    - {id: workflow-context, priority: 30, kind: time_bounded, identifiers: [workflow_id], max_difference_seconds: 300}
+  conflict_policy: ambiguous
+  time: {allowed_lateness_seconds: 30, max_future_skew_seconds: 30, ingestion_fallback: true}
+  state:
+    retention_seconds: 900
+    max_scopes: 64
+    max_active_groups: 1024
+    max_member_refs_per_group: 32
+    max_identifiers_per_group: 128
+    max_evidence_per_event: 16

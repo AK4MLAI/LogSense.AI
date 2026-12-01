@@ -84,3 +84,16 @@ The `logsense-pattern` command reads `logs-noise-analyzed` and publishes every v
 ```
 
 Frequency comparisons use completed windows. A later eligible event in the same scope carries the finding; silence alone does not close a window. Observed state is bounded and local to a run. Restart clears it, and replay can repeat an observation. See the [Windows quickstart](specs/005-pattern-anomaly-novelty/quickstart.md), [configuration contract](specs/005-pattern-anomaly-novelty/contracts/analysis-config.md), [event contract](specs/005-pattern-anomaly-novelty/contracts/pattern-event.md), and [delivery contract](specs/005-pattern-anomaly-novelty/contracts/cli-delivery.md).
+
+## Transaction and Request Correlation
+
+The `logsense-correlate` command reads `logs-pattern-analyzed` and publishes every valid event to `logs-correlated` by default, preserving the original values and adding a versioned `correlation` result. Configure explicit identifier mappings, a shared scope for services that should correlate, and rule precedence. Correlation is disabled when its settings are absent; valid events still flow.
+
+```powershell
+& .\.venv\Scripts\logsense-correlate.exe preview --config .\tests\fixtures\correlation\correlation.yaml --input .\tests\fixtures\correlation\samples.ndjson
+& .\.venv\Scripts\logsense-correlate.exe run --config .\.logsense-pilot\correlation.yaml
+```
+
+Preview needs no broker and includes the original log data. The [Windows quickstart](specs/006-transaction-request-correlation/quickstart.md) shows how to configure and verify a live run. The [configuration contract](specs/006-transaction-request-correlation/contracts/correlation-config.md) covers mappings, precedence, time, and state limits. The [event contract](specs/006-transaction-request-correlation/contracts/correlation-event.md) explains confirmed membership, probable references, and unresolved results. Time proximity alone cannot establish a relationship, and correlation does not establish cause. Added evidence and diagnostics do not copy normalized identifier values or raw messages.
+
+Groups expire as their scope's observed time advances. Capacity may evict a group, and restart clears all observed context. Prior outputs are not rewritten. Route all events for a scope to the same running stage when they need cross-service links. The [delivery contract](specs/006-transaction-request-correlation/contracts/cli-delivery.md) covers confirmed checkpoints, replay, and optional restricted quarantine.
