@@ -1,11 +1,15 @@
+import json
 import logging
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from time import monotonic
+from queue import Empty, Full, Queue
+from threading import Event, Thread
+from time import monotonic, time_ns
 from typing import Protocol
+from uuid import uuid4
 
 from .event_codec import (
     InvalidInput,
@@ -20,6 +24,54 @@ from .stream_config import LiveConfig
 type Decoder = Callable[[bytes | None], JsonObject]
 type Interpreter = Callable[[JsonObject], StreamDecision]
 _TRANSPORT_FAILURES = ("delivery", "checkpoint", "consume", "shutdown")
+
+
+class StageReport:
+    """Keep deployment telemetry outside the analysis worker's delivery path."""
+
+    def __init__(self, path: Path, logger: logging.Logger, limits: Mapping[str, int],
+                 revision: str | None = None) -> None:
+        self._path = path
+        self._temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+        self._logger = logger
+        self._limits = dict(limits)
+        self._revision = revision
+        self._queue: Queue[dict[str, object]] = Queue(maxsize=1)
+        self._done = Event()
+        self._worker = Thread(target=self._publish, name="stage-reports", daemon=True)
+        self._worker.start()
+
+    def submit(self, state: str, counts: Mapping[str, int], last_success: int | None) -> None:
+        payload = {"observed": time_ns() // 1000, "state": state, "counts": {**counts, **self._limits},
+                   "last_success": last_success, "active_revision": self._revision}
+        try:
+            self._queue.put_nowait(payload)
+        except Full:
+            try:
+                self._queue.get_nowait()
+            except Empty:
+                pass
+            self._queue.put_nowait(payload)
+
+    def _publish(self) -> None:
+        while not self._done.is_set() or not self._queue.empty():
+            try:
+                report = self._queue.get(timeout=0.05)
+            except Empty:
+                continue
+            try:
+                self._temporary.write_text(json.dumps(report, separators=(",", ":")), encoding="utf-8")
+                self._temporary.replace(self._path)
+            except OSError:
+                self._logger.warning("stage_report_failure category=write_unavailable")
+        try:
+            self._temporary.unlink(missing_ok=True)
+        except OSError:
+            self._logger.warning("stage_report_failure category=cleanup_unavailable")
+
+    def close(self) -> None:
+        self._done.set()
+        self._worker.join(0.1)
 
 
 @dataclass(frozen=True)
@@ -64,7 +116,8 @@ class StreamStage:
     def __init__(self, config: LiveConfig, transport: Transport, *, addition: str,
                  decode: Decoder, interpret: Interpreter, statuses: tuple[str, ...],
                  logger: logging.Logger, report_extraction_issues: bool = False,
-                 report_details: Callable[[], Mapping[str, int]] | None = None) -> None:
+                 report_details: Callable[[], Mapping[str, int]] | None = None,
+                 stage_report: StageReport | None = None) -> None:
         self.config = config
         self.transport = transport
         self._addition = addition
@@ -74,6 +127,8 @@ class StreamStage:
         self._logger = logger
         self._report_extraction_issues = report_extraction_issues
         self._report_details = report_details
+        self._stage_report = stage_report
+        self._last_success: int | None = None
         self._stop_at: float | None = None
         self._counts: Counter[str] = Counter()
 
@@ -143,6 +198,8 @@ class StreamStage:
             counts.update(self._report_details())
         self._logger.info("%s_%s %s", self._addition, label,
                           " ".join(f"{name}={count}" for name, count in counts.items()))
+        if self._stage_report is not None:
+            self._stage_report.submit("stopped" if label == "stopped" else "running", counts, self._last_success)
 
     def _handle(self, incoming: Incoming) -> None:
         try:
@@ -169,6 +226,8 @@ class StreamStage:
             self._deliver(incoming, self.config.output_topic, output_key(event, incoming.key), payload)
             self._counts["published"] += 1
         self.transport.checkpoint(incoming, monotonic() + self.config.checkpoint_timeout_ms / 1000, self._work_limit)
+        if self._stage_report is not None:
+            self._last_success = time_ns() // 1000
 
     def _deliver(self, incoming: Incoming, topic: str, key: bytes | None, payload: bytes) -> None:
         for attempt in range(self.config.retry_attempts + 1):

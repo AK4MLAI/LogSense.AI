@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8.3,<10", "jsonschema>=4.23,<5"]
+test = ["logsense-agent[operator]", "pytest>=8.3,<10", "jsonschema>=4.23,<5", "httpx>=0.28,<1"]
+operator = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "PyJWT[crypto]>=2.10,<3"]
 
 [project.scripts]
 logsense-agent = "logsense_agent.cli:main"
@@ -26,6 +27,7 @@ logsense-noise = "logsense_agent.noise.cli:main"
 logsense-pattern = "logsense_agent.pattern.cli:main"
 logsense-correlate = "logsense_agent.correlation.cli:main"
 logsense-root-cause = "logsense_agent.root_cause.cli:main"
+logsense-operator = "logsense_agent.operator.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -40,6 +40,11 @@ pnpm-debug.log*
 *.cache
 .cache/
 /.logsense-pilot/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.managed-root-cause.yaml
+managed-root-cause/
 
 # Node.js / JavaScript / TypeScript
 node_modules/

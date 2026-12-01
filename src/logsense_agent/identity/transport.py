@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Thread
-from time import monotonic
+from time import monotonic, sleep
 
 from confluent_kafka import (
     Consumer,
@@ -12,12 +12,15 @@ from confluent_kafka import (
     Producer,
     TopicPartition,
 )
+from confluent_kafka.admin import AdminClient
 
 from ..stream_config import LiveConfig
 
 _LOG = logging.getLogger(__name__)
 _POLL = 0.05
 type Deadline = Callable[[], float]
+type PositionResolver = Callable[[int, int, int, int], int]
+type CheckpointObserver = Callable[[int, int], None]
 
 
 @dataclass(frozen=True)
@@ -49,10 +52,44 @@ def _delivery_error(error: KafkaError) -> TransportError:
     return TransportError("delivery", _reason(error), retryable=retryable)
 
 
+def _client_config(config: LiveConfig) -> dict[str, object]:
+    security = config.security
+    settings: dict[str, object] = {
+        "bootstrap.servers": ",".join(config.servers), "security.protocol": security.protocol,
+        "allow.auto.create.topics": False, "log_level": 0,
+    }
+    if security.ssl_ca_location is not None:
+        settings["ssl.ca.location"] = str(security.ssl_ca_location)
+    if security.protocol == "SASL_SSL":
+        settings.update({"sasl.mechanisms": security.sasl_mechanism,
+                         "sasl.username": security.username, "sasl.password": security.password})
+    return settings
+
+
+def check_live_topics(config: LiveConfig, *, publishes_results: bool) -> None:
+    required = {config.input_topic}
+    if publishes_results:
+        required.add(config.output_topic)
+    if config.error_topic:
+        required.add(config.error_topic)
+    try:
+        client = AdminClient(_client_config(config))
+        topics = client.list_topics(timeout=2.0).topics
+    except (KafkaException, ValueError, TypeError):
+        raise TransportError("kafka", "metadata_unavailable") from None
+    if any((topic := topics.get(name)) is None or topic.error is not None or not topic.partitions
+           or any(partition.leader < 0 for partition in topic.partitions.values()) for name in required):
+        raise TransportError("kafka", "required_topic_unavailable")
+
+
 class KafkaTransport:
-    def __init__(self, config: LiveConfig, *, stage: str = "identity") -> None:
+    def __init__(self, config: LiveConfig, *, stage: str = "identity",
+                 position_resolver: PositionResolver | None = None,
+                 checkpoint_observer: CheckpointObserver | None = None) -> None:
         self.config = config
         self._stage = stage
+        self._position_resolver = position_resolver
+        self._checkpoint_observer = checkpoint_observer
         self._generation = 0
         self._owners: dict[int, TopicPartition] = {}
         self._baseline: list[TopicPartition] = []
@@ -63,16 +100,7 @@ class KafkaTransport:
         self._reported_client_errors: set[tuple[str, int]] = set()
         self._commit_result: tuple[KafkaError | None, list[TopicPartition]] | None = None
         self._commit_active = False
-        security = config.security
-        common: dict[str, object] = {
-            "bootstrap.servers": ",".join(config.servers), "security.protocol": security.protocol,
-            "allow.auto.create.topics": False, "log_level": 0,
-        }
-        if security.ssl_ca_location is not None:
-            common["ssl.ca.location"] = str(security.ssl_ca_location)
-        if security.protocol == "SASL_SSL":
-            common.update({"sasl.mechanisms": security.sasl_mechanism,
-                           "sasl.username": security.username, "sasl.password": security.password})
+        common = _client_config(config)
         try:
             self._producer = Producer({
                 **common, "acks": "all", "enable.idempotence": True,
@@ -112,26 +140,49 @@ class KafkaTransport:
             for entry in committed:
                 if entry.error is not None:
                     raise TransportError("assignment", _reason(entry.error))
-                low, high = consumer.get_watermark_offsets(
-                    entry, timeout=self._remaining(deadline, "assignment"), cached=False,
-                )
+                low, high = self._assignment_watermarks(consumer, entry, deadline)
                 initial = entry.offset
-                if not low <= initial <= high:
+                if self._position_resolver is not None:
+                    initial = self._position_resolver(entry.partition, initial, low, high)
+                    if not low <= initial <= high:
+                        raise TransportError("assignment", "invalid_local_position")
+                elif not low <= initial <= high:
                     initial = high if self.config.start_from == "end" else low
+                if initial != entry.offset:
                     self._baseline.append(TopicPartition(entry.topic, entry.partition, initial))
                     _LOG.info("%s_position_reset topic=%s partition=%d offset=%d reason=%s",
                               self._stage, entry.topic, entry.partition, initial,
                               "missing" if entry.offset < 0 else "out_of_range")
                 self._owners[entry.partition] = TopicPartition(entry.topic, entry.partition, initial)
             consumer.assign(list(self._owners.values()))
+            if self._checkpoint_observer is not None:
+                reset = {part.partition for part in self._baseline}
+                for part in self._owners.values():
+                    if part.partition not in reset:
+                        self._checkpoint_observer(part.partition, part.offset)
             if self._stopping:
                 return None
             if self._baseline:
                 consumer.pause(list(self._owners.values()))
-        except KafkaException:
-            self._problem = TransportError("assignment", "assignment_lookup_failed")
+        except KafkaException as error:
+            kafka_error = error.args[0] if error.args else None
+            reason = (_reason(kafka_error) if self._position_resolver is not None
+                      and isinstance(kafka_error, KafkaError) else "assignment_lookup_failed")
+            self._problem = TransportError("assignment", reason)
         except TransportError as error:
             self._problem = error
+
+    def _assignment_watermarks(self, consumer: Consumer, entry: TopicPartition, deadline: float) -> tuple[int, int]:
+        while True:
+            try:
+                return consumer.get_watermark_offsets(entry, timeout=self._remaining(deadline, "assignment"),
+                                                      cached=False)
+            except KafkaException as error:
+                kafka = error.args[0] if error.args else None
+                if (self._position_resolver is None or not isinstance(kafka, KafkaError)
+                        or kafka.code() not in (KafkaError.NOT_LEADER_FOR_PARTITION, KafkaError.LEADER_NOT_AVAILABLE)):
+                    raise
+                sleep(min(_POLL, self._remaining(deadline, "assignment")))
 
     def _on_revoke(self, _consumer: Consumer, _partitions: list[TopicPartition]) -> None:
         self._generation += 1
@@ -216,6 +267,14 @@ class KafkaTransport:
         if incoming.generation != self._generation or incoming.partition not in self._owners:
             raise TransportError("assignment", "ownership_lost")
 
+    def watermarks(self, deadline: float) -> dict[int, int]:
+        try:
+            return {partition.partition: self._consumer.get_watermark_offsets(
+                partition, timeout=self._remaining(deadline, "diagnostics"), cached=False,
+            )[1] for partition in self._owners.values()}
+        except KafkaException:
+            raise TransportError("kafka", "watermarks_unavailable") from None
+
     def _assignment_limit(self) -> float:
         return monotonic() if self._stopping else float("inf")
 
@@ -267,6 +326,9 @@ class KafkaTransport:
             if (any(entry.error is not None for entry in confirmed) or
                     {(entry.topic, entry.partition): entry.offset for entry in confirmed} != expected):
                 raise TransportError("checkpoint", "incomplete_checkpoint")
+            if self._checkpoint_observer is not None:
+                for entry in confirmed:
+                    self._checkpoint_observer(entry.partition, entry.offset)
         except KafkaException:
             raise TransportError("checkpoint", "checkpoint_failed") from None
         finally:

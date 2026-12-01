@@ -42,7 +42,7 @@ def _event_id(value: object) -> TypeGuard[str]:
         return False
 
 
-def decode_event(wire: bytes | None, *, addition: str, base_only: bool = False) -> JsonObject:
+def decode_event(wire: bytes | None, *, addition: str | None, base_only: bool = False) -> JsonObject:
     if wire is None:
         raise InvalidInput("missing_value")
     try:
@@ -61,7 +61,7 @@ def decode_event(wire: bytes | None, *, addition: str, base_only: bool = False) 
         raise InvalidInput("invalid_envelope")
     if version != "1.0":
         raise InvalidInput("unsupported_schema")
-    if addition in root:
+    if addition is not None and addition in root:
         raise InvalidInput(f"{addition}_collision")
     source, raw, parsed = root.get("source"), root.get("raw"), root.get("parsed")
     if not (_event_id(root.get("event_id")) and parse_utc_timestamp(root.get("collected_at")) is not None

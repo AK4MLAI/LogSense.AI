@@ -10,6 +10,11 @@ dist/
 build/
 *.egg-info/
 .logsense-pilot/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.managed-root-cause.yaml
+managed-root-cause/
 *.log*
 .env*
 secrets/

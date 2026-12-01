@@ -1,0 +1,36 @@
+listen:
+  host: 127.0.0.1
+  port: 8443
+  certificate: tls\operator.crt
+  private_key: tls\operator.key
+storage:
+  projection_db: state\findings.sqlite3
+  control_db: state\control.sqlite3
+identity:
+  issuer: https://issuer.example.test
+  audience: logsense-operator
+  policy_revision: pilot-v1
+  keys:
+    pilot: tls\issuer-public.pem
+  grants:
+    - subject: pilot-probe
+      capabilities: [probe.read]
+    - subject: pilot-reviewer
+      capabilities: [status.read, findings.read]
+      scopes:
+        - source: pilot-final
+          environment: east
+      evidence_fields: [semantic.event_type, semantic.outcome, ingested_at, pattern.finding]
+    - subject: pilot-config-admin
+      capabilities: [config.read, config.write, lifecycle.manage, audit.read]
+settings:
+  kafka:
+    bootstrap_servers: ['127.0.0.1:19092']
+  source_generation: pilot-final
+  retention_seconds:
+    findings: 86400
+    evidence: 43200
+    audit: 86400
+    operational: 3600
+  disk_budget_bytes: 104857600
+  external_delivery: false

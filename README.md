@@ -2,6 +2,18 @@
 
 LogSense Agent follows local application log files and sends versioned JSON events to Kafka. It preserves the original UTF-8 text, including line endings, even when a log format is unknown. An optional profile groups common Java stack traces and extracts recognizable Java and Spring Boot fields.
 
+## Operator service
+
+The optional `logsense-operator` service provides authenticated HTTPS finding and evidence review, pipeline diagnostics, and audited restart-based configuration. It consumes the final analysis stream through its own Kafka group. It does not alter upstream findings, archive complete raw events, or send external notifications.
+
+Use Python 3.13 or later with SQLite 3.50.7+ on the 3.50 branch or 3.51.3+. Check the loaded SQLite version (a Python version alone is not sufficient), then install the operator extra and follow the [operator quickstart](specs/008-operator-enterprise-capabilities/quickstart.md) for a protected bootstrap and verification:
+
+```powershell
+& .\.venv\Scripts\python.exe -c "import sqlite3; print(sqlite3.sqlite_version)"
+& .\.venv\Scripts\python.exe -m pip install -e '.[operator]'
+& .\.venv\Scripts\logsense-operator.exe supervise --bootstrap .\.logsense-pilot\operator-bootstrap.yaml
+```
+
 ## Run locally on Windows
 
 Use CPython 3.13 (x64) and a reachable Kafka broker. Create the topic before starting the agent; the default is `logs-raw`. The [Windows quickstart](specs/001-agent-log-ingestion/quickstart.md) shows how to start a local broker, configure two sources, and verify delivery.
